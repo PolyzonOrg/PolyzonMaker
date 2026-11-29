@@ -128,6 +128,8 @@ const hardware: Hardware = {
 	avx2: true,
 	ram_mb: ram,
 	ram_free_mb: Math.round(ram * 0.6),
+	// ?swap=GB: what the system may page for an engine (memory.rs swap_ok): a Windows PC's page file up to half its memory, a Mac an eighth
+	swap_ok_mb: params.has('swap') ? Number(params.get('swap')) * 1024 : Math.round(ram / (params.get('gpu') === 'apple' ? 8 : 2)),
 	disk_free_gb: Number(params.get('disk')) || 412,
 	gpus: GPUS[params.get('gpu') ?? ''] ?? [{ vendor: 'nvidia', name: 'NVIDIA GeForce RTX 5070 Ti', vram_mb: 16303, driver: '610.88', cuda: 13.3 }],
 	webview: '140.0'

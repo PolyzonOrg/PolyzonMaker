@@ -65,6 +65,8 @@ pub fn machine_detail(hw: &Hardware) -> String {
         format!("threads={}", hw.threads),
         format!("avx2={}", u8::from(hw.avx2)),
         format!("ram={}", hw.ram_mb),
+        // what it may page for an engine: a weak computer is told apart by it
+        format!("swap={}", hw.swap_ok_mb),
     ];
     for (i, g) in hw.gpus.iter().enumerate() {
         let cuda = if g.cuda > 0.0 { format!("cuda{}", g.cuda) } else { String::new() };
@@ -335,6 +337,7 @@ mod tests {
             threads: 16,
             avx2: true,
             ram_mb: 31950,
+            swap_ok_mb: 8192,
             gpus: vec![gpu("nvidia", "NVIDIA GeForce RTX 4070 Laptop GPU", 8188, "32.0.15.8180", 12.9), gpu("amd", "AMD Radeon(TM) 780M Graphics", 2048, "31.0.24027.1012", 0.0)],
             webview: "131.0.2903.112".into(),
             ..Hardware::default()
@@ -345,7 +348,7 @@ mod tests {
     fn the_computer_is_told_by_exact_names_and_versions() {
         assert_eq!(
             machine_detail(&laptop()),
-            "os=windows Windows 11 Pro 10.0.26300;arch=x86_64;cpu=AMD Ryzen 7 7840HS w/ Radeon 780M Graphics;cores=8;threads=16;avx2=1;ram=31950;\
+            "os=windows Windows 11 Pro 10.0.26300;arch=x86_64;cpu=AMD Ryzen 7 7840HS w/ Radeon 780M Graphics;cores=8;threads=16;avx2=1;ram=31950;swap=8192;\
              gpu1=nvidia,NVIDIA GeForce RTX 4070 Laptop GPU,8188,32.0.15.8180,cuda12.9;gpu2=amd,AMD Radeon(TM) 780M Graphics,2048,31.0.24027.1012,;\
              webview=131.0.2903.112"
         );

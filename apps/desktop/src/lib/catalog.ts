@@ -167,6 +167,9 @@ export interface Hardware {
 	avx2: boolean;
 	ram_mb: number;
 	ram_free_mb: number;
+	/** What the system may page for an engine, as the core's guard counts it (memory.rs swap_ok): a Mac an eighth
+	 * of its memory, Windows its page file up to half its memory, Linux nothing. Absent from an older core. */
+	swap_ok_mb?: number;
 	/** null: no disk is known to hold the folder, as with a network share */
 	disk_free_gb: number | null;
 	gpus: Gpu[];
@@ -198,6 +201,8 @@ export interface Fit {
 	offload?: Offload;
 	/** Vulkan on the graphics in the processor (`shared`), or on an AMD or Intel card: tested only on NVIDIA */
 	graphics?: 'shared' | 'untested';
+	/** Memory alone is short: it runs only as the system pages part of it out, slower */
+	memory?: 'tight';
 }
 
 /** Graphics built into the processor, by its name: it has little memory of its own and works in main memory. */
@@ -329,10 +334,14 @@ export function fit(model: Model, hw: Hardware, bench: Bench | null, preset?: Pr
 		const shared = target.device === 'vulkan' && !!vulkan?.shared;
 		// what leaves the card waits in main memory, and built-in graphics work in main memory anyway
 		const moved = step ? needVram - vram : shared ? needVram : 0;
-		if (hw.ram_mb < target.min_ram_mb * 0.92 + moved) {
-			blocked = { band: 'no', target, seconds: null, reason: 'ram', missing_mb: target.min_ram_mb + moved - hw.ram_mb };
+		const needRam = target.min_ram_mb * 0.92 + moved;
+		// what the system may page for it counts too, as the core's guard counts it: slower, but it runs
+		const swap = hw.swap_ok_mb ?? 0;
+		if (hw.ram_mb + swap < needRam) {
+			blocked = { band: 'no', target, seconds: null, reason: 'ram', missing_mb: target.min_ram_mb + moved - hw.ram_mb - swap };
 			continue;
 		}
+		const tight = hw.ram_mb < needRam;
 		const slower = step ? OFFLOAD[step].slower : 1;
 		const middle = target.ref_seconds * (preset?.time_factor ?? 1) * speedFactor(target.device, bench, hw, shared) * slower;
 		const graphics = shared ? 'shared' : target.device === 'vulkan' && vulkan && vulkan.vendor !== 'nvidia' ? 'untested' : null;
@@ -342,7 +351,8 @@ export function fit(model: Model, hw: Hardware, bench: Bench | null, preset?: Pr
 			seconds: [middle * SPREAD[0], middle * SPREAD[1]],
 			reason: band(middle) === 'no' ? 'slow' : null,
 			...(step && { offload: step }),
-			...(graphics && { graphics })
+			...(graphics && { graphics }),
+			...(tight && { memory: 'tight' as const })
 		};
 		if (!best || middle < best.seconds![0] / SPREAD[0]) best = here;
 	}
