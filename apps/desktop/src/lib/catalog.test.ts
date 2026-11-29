@@ -124,6 +124,28 @@ describe('fit', () => {
 	});
 });
 
+describe('a computer short of memory that may page', () => {
+	// as the core's guard counts it (memory.rs swap_ok): Windows pages a program out rather than stop it
+	const draft = model('draft', 1, [target({ min_ram_mb: 8000 })]);
+
+	it('runs a model that needs more memory than it has, marked tight, and not one past what it may page', () => {
+		expect(fit(draft, pc({ ram_mb: 6144 }), bench).reason).toBe('ram');
+		const paging = fit(draft, pc({ ram_mb: 6144, swap_ok_mb: 3072 }), bench);
+		expect(paging.band).not.toBe('no');
+		expect(paging.memory).toBe('tight');
+		expect(fit(draft, pc({ ram_mb: 16000, swap_ok_mb: 8000 }), bench).memory, 'enough memory without paging').toBeUndefined();
+		expect(fit(draft, pc({ ram_mb: 4096, swap_ok_mb: 2048 }), bench).reason).toBe('ram');
+	});
+
+	it('lets an 8 GB laptop run TRELLIS.2 on its built-in graphics, which take their share of the memory', () => {
+		const laptop = { gpus: [{ vendor: 'intel', name: 'Intel(R) UHD Graphics', vram_mb: 128, driver: '', cuda: 0 }], ram_mb: 8192 };
+		expect(fit(trellis, pc(laptop), bench).reason).toBe('ram');
+		const paging = fit(trellis, pc({ ...laptop, swap_ok_mb: 4096 }), bench);
+		expect(paging.target?.device).toBe('vulkan');
+		expect(paging).toMatchObject({ graphics: 'shared', memory: 'tight' });
+	});
+});
+
 describe('recommend', () => {
 	it('offers the best fast model, and a draft to a machine without a graphics card', () => {
 		const list = [trellis, triposr];

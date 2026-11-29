@@ -1,6 +1,7 @@
 //! How much memory the computer has left while an engine runs. The engine is stopped while the system can
-//! still answer: before macOS pauses programs and asks to quit one, before Windows crawls through its
-//! paging file. A model that needs more than the computer has fails with a reason, the computer stays usable.
+//! still answer: before macOS pauses programs and asks to quit one, before Windows runs out of commit (memory
+//! and page file together), where its allocations would start to fail; on Windows an engine may page meanwhile,
+//! up to a part of the page file. A model that needs more than the computer has fails with a reason.
 
 use std::time::Duration;
 use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -29,8 +30,8 @@ pub struct Sample {
     pub engine_mb: u64,
 }
 
-/// What this computer can give an engine: a reserve stays for the system and the programs that are open.
-/// A Mac swaps to a fast disk and copes with a little of it; elsewhere swapping is already too late.
+/// What this computer can give an engine: a reserve stays for the system and the programs that are open, and
+/// what it may swap for it (`swap_ok`) counts too.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Budget {
     pub reserve_mb: u64,
@@ -39,11 +40,39 @@ pub struct Budget {
 }
 
 impl Budget {
-    pub fn of(total_mb: u64, mac: bool) -> Self {
+    pub fn of(total_mb: u64, swap_ok_mb: u64) -> Self {
         let reserve_mb = (total_mb / 8).clamp(2048, 4096);
-        let swap_ok_mb = if mac { total_mb / 8 } else { 0 };
         Self { reserve_mb, swap_ok_mb, room_mb: (total_mb + swap_ok_mb).saturating_sub(reserve_mb + SYSTEM_MB) }
     }
+}
+
+/// What an engine may swap. A Mac an eighth of its memory: it swaps to a fast disk and copes with a little.
+/// Windows what its page file holds, up to half its memory: it pages a program out rather than stop it, slower
+/// but on, and an allocation fails only at the commit limit. Linux nothing: its OOM killer comes first.
+pub fn swap_ok(mac: bool, total_mb: u64, page_file_mb: Option<u64>) -> u64 {
+    if mac { total_mb / 8 } else { page_file_mb.map_or(0, |p| p.min(total_mb / 2)) }
+}
+
+/// Windows: the commit still free (memory and page file together: what an allocation fails at) and the size of
+/// the page file, in MB.
+#[cfg(target_os = "windows")]
+fn commit() -> Option<(u64, u64)> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: a plain struct of numbers, its length set as the call asks
+    let mut s: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    s.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    // SAFETY: `s` is the struct the call fills
+    (unsafe { GlobalMemoryStatusEx(&mut s) } != 0).then(|| (s.ullAvailPageFile >> 20, s.ullTotalPageFile.saturating_sub(s.ullTotalPhys) >> 20))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn commit() -> Option<(u64, u64)> {
+    None
+}
+
+/// The page file's size where there is one to count (Windows), in MB.
+pub fn page_file_mb() -> Option<u64> {
+    commit().map(|(_, page_file)| page_file)
 }
 
 #[derive(Debug, PartialEq)]
@@ -154,9 +183,11 @@ fn pressure(free_mb: u64, reserve_mb: u64) -> Pressure {
     psi.unwrap_or_default().max(by_free(free_mb, reserve_mb))
 }
 
+/// Windows: by the commit left, not by the memory free. With memory short Windows pages programs out and goes on,
+/// slower; what stops an allocation, and the engine with it, is the commit limit.
 #[cfg(target_os = "windows")]
 fn pressure(free_mb: u64, reserve_mb: u64) -> Pressure {
-    by_free(free_mb, reserve_mb)
+    by_free(commit().map_or(free_mb, |(left, _)| left), reserve_mb)
 }
 
 /// A process's own memory: on a Mac the footprint, graphics memory included; on Linux the anonymous part,
@@ -213,7 +244,8 @@ impl Sampler {
         let mut system = System::new();
         system.refresh_memory();
         // a smaller computer when one is tried out on this one (POLYZON_RAM_MB)
-        let budget = Budget::of(crate::hardware::total_mb(system.total_memory() >> 20), cfg!(target_os = "macos"));
+        let total = crate::hardware::total_mb(system.total_memory() >> 20);
+        let budget = Budget::of(total, swap_ok(cfg!(target_os = "macos"), total, page_file_mb()));
         Self { system, budget }
     }
 
@@ -239,20 +271,47 @@ mod tests {
         Sample { free_mb: 1000, swap_mb, pressure, engine_mb }
     }
 
+    /// A Mac's budget, and one of a computer that swaps nothing
+    fn mac(total_mb: u64) -> Budget {
+        Budget::of(total_mb, swap_ok(true, total_mb, None))
+    }
+
+    fn swapless(total_mb: u64) -> Budget {
+        Budget::of(total_mb, swap_ok(false, total_mb, None))
+    }
+
     #[test]
     fn a_computer_keeps_a_reserve_and_a_mac_may_swap_a_little() {
         // 8 GB: 8192 + 1024 swap - 2048 reserve - 3000 system
-        assert_eq!(Budget::of(8192, true), Budget { reserve_mb: 2048, swap_ok_mb: 1024, room_mb: 4168 });
-        assert_eq!(Budget::of(16384, true).room_mb, 13384);
-        assert_eq!(Budget::of(24576, true).room_mb, 21576);
-        assert_eq!(Budget::of(24576, false), Budget { reserve_mb: 3072, swap_ok_mb: 0, room_mb: 18504 });
-        assert_eq!(Budget::of(65536, false).reserve_mb, 4096, "a big computer keeps no more than 4 GB back");
-        assert_eq!(Budget::of(1024, false).room_mb, 0);
+        assert_eq!(mac(8192), Budget { reserve_mb: 2048, swap_ok_mb: 1024, room_mb: 4168 });
+        assert_eq!(mac(16384).room_mb, 13384);
+        assert_eq!(mac(24576).room_mb, 21576);
+        assert_eq!(swapless(24576), Budget { reserve_mb: 3072, swap_ok_mb: 0, room_mb: 18504 });
+        assert_eq!(swapless(65536).reserve_mb, 4096, "a big computer keeps no more than 4 GB back");
+        assert_eq!(swapless(1024).room_mb, 0);
+    }
+
+    #[test]
+    fn a_windows_pc_counts_its_page_file_up_to_half_its_memory() {
+        // Windows pages a program out rather than stop it, and an allocation fails only at the commit limit. Counted
+        // without it, TripoSR's 5 GB on an 8 GB laptop met a room of 3.2 GB: 18 of 42 runs stopped (reports 11-14..26)
+        assert_eq!(swap_ok(false, 8192, Some(12288)), 4096, "half the memory at most");
+        assert_eq!(swap_ok(false, 16384, Some(2048)), 2048, "what the page file holds");
+        assert_eq!(swap_ok(false, 8192, None), 0, "no page file, or Linux, whose OOM killer comes first");
+        assert!(Budget::of(8192, swap_ok(false, 8192, Some(8192))).room_mb >= 5 * 1024, "TripoSR fits an 8 GB laptop");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn this_pc_tells_the_commit_left_and_its_page_file() {
+        let (left, page_file) = commit().expect("GlobalMemoryStatusEx answers");
+        assert!(left > 0, "{left} MB left");
+        let _ = page_file; // a page file may be off: 0 is an answer too
     }
 
     #[test]
     fn a_moment_of_critical_pressure_is_borne_and_two_seconds_stop_the_engine() {
-        let mut w = Watch::new(Budget::of(24576, true));
+        let mut w = Watch::new(mac(24576));
         assert_eq!(w.see(&at(Pressure::Normal, 5000, 0), S), Verdict::Fine);
         assert_eq!(w.see(&at(Pressure::Critical, 9000, 0), 2 * S), Verdict::Low);
         assert_eq!(w.see(&at(Pressure::Warn, 9000, 0), 3 * S), Verdict::Fine, "it passed: the count starts again");
@@ -265,27 +324,27 @@ mod tests {
 
     #[test]
     fn an_engine_past_the_room_stops_only_once_memory_is_short() {
-        let mut w = Watch::new(Budget::of(24576, true));
+        let mut w = Watch::new(mac(24576));
         assert_eq!(w.see(&at(Pressure::Normal, 30000, 0), S), Verdict::Fine, "the system copes: it is let be");
         assert!(matches!(w.see(&at(Pressure::Warn, 22000, 0), 2 * S), Verdict::Stop(why) if why.contains("engine 22000 MB, room 21576 MB")));
     }
 
     #[test]
     fn swap_that_keeps_growing_while_memory_is_short_stops_the_engine() {
-        let mut w = Watch::new(Budget::of(24576, true));
+        let mut w = Watch::new(mac(24576));
         assert_eq!(w.see(&at(Pressure::Normal, 1000, 500), S), Verdict::Fine);
         // a Mac may swap 3072 + 2048 more than it had at the start
         assert_eq!(w.see(&at(Pressure::Warn, 1000, 500 + 5120), 2 * S), Verdict::Low);
         assert!(matches!(w.see(&at(Pressure::Warn, 1000, 500 + 5121), 3 * S), Verdict::Stop(why) if why.starts_with("swapping")));
-        let mut pc = Watch::new(Budget::of(24576, false));
+        let mut pc = Watch::new(swapless(24576));
         assert_eq!(pc.see(&at(Pressure::Normal, 1000, 0), S), Verdict::Fine);
         assert!(matches!(pc.see(&at(Pressure::Warn, 1000, 2049), 2 * S), Verdict::Stop(_)), "elsewhere 2 GB of swap is already too much");
-        assert_eq!(Watch::new(Budget::of(24576, false)).see(&at(Pressure::Normal, 1000, 9000), S), Verdict::Fine, "swap from before the run is not counted");
+        assert_eq!(Watch::new(swapless(24576)).see(&at(Pressure::Normal, 1000, 9000), S), Verdict::Fine, "swap from before the run is not counted");
     }
 
     #[test]
     fn short_memory_is_told_once() {
-        let mut w = Watch::new(Budget::of(16384, false));
+        let mut w = Watch::new(swapless(16384));
         assert_eq!(w.see(&at(Pressure::Warn, 1000, 0), S), Verdict::Low);
         assert_eq!(w.see(&at(Pressure::Warn, 1000, 0), 2 * S), Verdict::Fine);
     }

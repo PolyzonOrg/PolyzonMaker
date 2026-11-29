@@ -40,6 +40,9 @@ pub struct Hardware {
     pub avx2: bool,
     pub ram_mb: u64,
     pub ram_free_mb: u64,
+    /// What the system may page for an engine, as the memory guard counts it (memory::swap_ok): the page offers
+    /// a model that fits only with it, marked as tight
+    pub swap_ok_mb: u64,
     /// None: no disk is known to hold the folder, as with a network share
     pub disk_free_gb: Option<u64>,
     pub gpus: Vec<Gpu>,
@@ -54,6 +57,7 @@ pub fn detect(data_dir: &Path) -> Hardware {
     let avx2 = std::is_x86_feature_detected!("avx2");
     #[cfg(not(target_arch = "x86_64"))]
     let avx2 = false;
+    let ram_mb = total_mb(s.total_memory() >> 20);
     Hardware {
         os: std::env::consts::OS,
         os_version: System::long_os_version().unwrap_or_default(),
@@ -62,8 +66,9 @@ pub fn detect(data_dir: &Path) -> Hardware {
         cores: System::physical_core_count().unwrap_or(1),
         threads: s.cpus().len().max(1),
         avx2,
-        ram_mb: total_mb(s.total_memory() >> 20),
+        ram_mb,
         ram_free_mb: s.available_memory() >> 20,
+        swap_ok_mb: crate::memory::swap_ok(cfg!(target_os = "macos"), ram_mb, crate::memory::page_file_mb()),
         disk_free_gb: free_gb(data_dir),
         gpus: gpus(),
         webview: tauri::webview_version().unwrap_or_default(),

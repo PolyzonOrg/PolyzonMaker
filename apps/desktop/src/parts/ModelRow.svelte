@@ -112,6 +112,7 @@
 		{/if}
 		{#if f.offload && f.band !== 'no'}<p class="note warn">{t(`models.offload.${f.offload}`)}</p>{/if}
 		{#if f.graphics && f.band !== 'no'}<p class="note warn">{t(`models.graphics.${f.graphics}`)}</p>{/if}
+		{#if f.memory === 'tight' && f.band !== 'no'}<p class="note warn">{t('models.memory.tight')}</p>{/if}
 		{#if problem}<p class="note bad">{t(problem)}</p>{/if}
 	</div>
 	<div class="actions" hidden={!actions}>
