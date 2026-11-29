@@ -140,6 +140,34 @@ impl Contained {
     }
 }
 
+/// Windows' application control (Smart App Control, App Control for Business, AppLocker) refused a program
+/// it has no trusted signature or reputation for. Told by the error's number: its words come in the
+/// person's language.
+pub fn refused(e: &std::io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(1260 | 4551 | 4556..=4559 | 4580..=4582))
+}
+
+/// The same for a library Python could not load. Python says no number, only its own words and then the
+/// system's: those in English, or its own where Smart App Control is on, as a library also fails to load
+/// when one it needs is missing.
+pub fn refused_load(tail: &str, app_control: bool) -> bool {
+    let t = tail.to_lowercase();
+    t.contains("application control policy") || app_control && t.contains("dll load failed")
+}
+
+/// Smart App Control blocks now: 1. In evaluation (2) it only watches, and turned off (0) it stays off.
+#[cfg(target_os = "windows")]
+pub fn app_control() -> bool {
+    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+    let policy = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(r"SYSTEM\CurrentControlSet\Control\CI\Policy");
+    policy.and_then(|k| k.get_value::<u32, _>("VerifiedAndReputablePolicyState")).is_ok_and(|state| state == 1)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn app_control() -> bool {
+    false
+}
+
 /// Starts an engine made by `engine`. A job that cannot be made leaves the engine running as before.
 pub fn start(c: &mut Command, gentle: bool) -> std::io::Result<Contained> {
     #[cfg(target_os = "windows")]
@@ -390,6 +418,27 @@ impl Drop for Awake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_refusing_a_program_is_told_by_its_number_in_any_language() {
+        for n in [1260, 4551, 4556, 4559, 4580, 4582] {
+            assert!(refused(&std::io::Error::from_raw_os_error(n)), "{n}");
+        }
+        for n in [2, 5, 193, 4550, 4560] {
+            assert!(!refused(&std::io::Error::from_raw_os_error(n)), "{n}");
+        }
+    }
+
+    #[test]
+    fn a_library_windows_refused_is_told_by_pythons_words_where_smart_app_control_is_on() {
+        // Python's line for the file a letter of 2026-11-27 names, and the same with the system's part in another language
+        let english = "ImportError: DLL load failed while importing _dispatcher: An Application Control policy has blocked this file.";
+        let other = "ImportError: DLL load failed while importing _dispatcher: Una directiva de Control de aplicaciones bloqueó este archivo.";
+        assert!(refused_load(english, false));
+        assert!(refused_load(other, true));
+        assert!(!refused_load(other, false), "a library also fails to load when one it needs is missing");
+        assert!(!refused_load("ModuleNotFoundError: No module named 'diso'", true));
+    }
 
     #[test]
     fn a_gentle_engine_leaves_the_person_two_cores_or_one_of_a_few() {

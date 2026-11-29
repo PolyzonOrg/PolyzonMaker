@@ -63,7 +63,7 @@ pub struct Job {
     /// What the engine is doing now, from its own reports
     pub stage: String,
     /// UNSUPPORTED_DEVICE, DRIVER_MISMATCH, PACKAGE_INCOMPLETE, DISK_FULL, GPU_OOM, HOST_OOM,
-    /// INVALID_INPUT, NO_SUBJECT, ENGINE_CRASH, ENGINE_HANG, INVALID_OUTPUT
+    /// INVALID_INPUT, NO_SUBJECT, ENGINE_CRASH, ENGINE_HANG, INVALID_OUTPUT, BLOCKED_BY_WINDOWS
     pub error: String,
     pub detail: String,
     pub seconds: f64,
@@ -714,7 +714,7 @@ impl Jobs {
         // the log grows over retries: what went wrong is read from this run alone
         let earlier = fs::metadata(&log_path).map_or(0, |m| m.len() as usize);
         c.current_dir(dir).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = sys::start(&mut c, self.store.settings().gentle).map_err(|e| ("ENGINE_CRASH".to_string(), e.to_string()))?;
+        let mut child = sys::start(&mut c, self.store.settings().gentle).map_err(|e| (if sys::refused(&e) { BLOCKED } else { "ENGINE_CRASH" }.to_string(), e.to_string()))?;
         let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
         let log = Arc::new(Mutex::new(fs::OpenOptions::new().create(true).append(true).open(&log_path).ok()));
         let started = Instant::now();
@@ -764,7 +764,13 @@ impl Jobs {
         let signal = signal_of(&status);
         // an engine that cannot even start writes nothing
         let detail = format!("exit code {:?}{}\n{tail}", status.code(), signal.map_or(String::new(), |s| format!(", signal {s}")));
-        let code = if killed_for_memory(status.code(), signal, watch.low) { "HOST_OOM" } else { classify(&tail) };
+        let code = if killed_for_memory(status.code(), signal, watch.low) {
+            "HOST_OOM"
+        } else if sys::refused_load(&tail, sys::app_control()) {
+            BLOCKED
+        } else {
+            classify(&tail)
+        };
         Err((code.into(), detail))
     }
 
@@ -1020,6 +1026,9 @@ fn next_stage(line: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+
+/// Windows would not run a file of the engine (sys::refused): it has no signature Windows trusts.
+const BLOCKED: &str = "BLOCKED_BY_WINDOWS";
 
 fn classify(tail: &str) -> &'static str {
     let t = tail.to_lowercase();
