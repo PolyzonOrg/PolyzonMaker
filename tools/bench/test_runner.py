@@ -382,3 +382,14 @@ def test_an_engine_whose_program_has_gone_stops_too():
     parents, ended = iter([100, 100, 100, 1]), []
     runner.stop_with_parent(getppid=lambda: next(parents), wait=lambda s: None, end=ended.append)
     assert ended == [1], "its parent changed: the program that started it is gone"
+
+
+def test_rembg_gets_its_pymatting_without_numba_whose_files_windows_may_refuse():
+    # rembg imports these for an alpha matting no engine here asks for (Smart App Control letter, 2026-11-27)
+    from pymatting.alpha.estimate_alpha_cf import estimate_alpha_cf
+    from pymatting.foreground.estimate_foreground_ml import estimate_foreground_ml
+    from pymatting.util.util import stack_images
+
+    assert "numba" not in sys.modules
+    with pytest.raises(RuntimeError, match="alpha matting"):
+        stack_images(estimate_alpha_cf, estimate_foreground_ml)

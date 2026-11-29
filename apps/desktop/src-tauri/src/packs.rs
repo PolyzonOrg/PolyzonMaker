@@ -798,7 +798,7 @@ impl Install<'_> {
         let mut out = fs::OpenOptions::new().create(true).append(true).open(log).map_err(disk)?;
         writeln!(out, "\n$ {c:?}").map_err(disk)?;
         c.stdout(Stdio::from(out.try_clone().map_err(disk)?)).stderr(Stdio::from(out));
-        let mut child = sys::start(&mut c, self.gentle()).map_err(disk)?;
+        let mut child = sys::start(&mut c, self.gentle()).map_err(|e| if sys::refused(&e) { Failure::Blocked(e.to_string()) } else { disk(e) })?;
         loop {
             if self.cancel.load(Ordering::Relaxed) {
                 sys::kill_tree(&mut child);
@@ -1011,7 +1011,13 @@ fn failed_command(tail: String) -> Failure {
     let last = tail.rsplit("\n$ ").next().unwrap_or_default(); // the log holds earlier commands too
     let offline = ["Failed to fetch", "Failed to download", "error sending request"].iter().any(|m| last.contains(m));
     let build = ["Failed to build", "No solution found", "matching platform tag"].iter().any(|m| last.contains(m));
-    if build && !offline { Failure::Build(tail) } else { Failure::Network(tail) }
+    if sys::refused_load(last, sys::app_control()) {
+        Failure::Blocked(tail)
+    } else if build && !offline {
+        Failure::Build(tail)
+    } else {
+        Failure::Network(tail)
+    }
 }
 
 /// A model with everything it needs to count as whole, for tests of what comes after an install.
@@ -1159,6 +1165,13 @@ mod tests {
         let offline = "error: Failed to fetch: `https://pypi.org/simple/numpy/`\n  Caused by: error sending request for url";
         assert!(matches!(failed_command(offline.into()), Failure::Network(_)));
         assert!(Failure::Build("x".into()).to_string().starts_with("build: "));
+    }
+
+    #[test]
+    fn a_file_windows_refused_while_installing_is_not_called_a_lost_connection() {
+        let refused = "$ runner.py triposr --prefetch\nImportError: DLL load failed while importing _dispatcher: An Application Control policy has blocked this file.";
+        assert!(matches!(failed_command(refused.into()), Failure::Blocked(_)));
+        assert!(Failure::Blocked("x".into()).to_string().starts_with("blocked: "));
     }
 
     #[test]

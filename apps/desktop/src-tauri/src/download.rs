@@ -120,6 +120,8 @@ pub enum Failure {
     Build(String),
     /// A plugin's program cannot run here: FENCE_MISSING or FENCE_OPEN (fence.rs)
     Fenced(&'static str),
+    /// Windows would not run a file of the model (sys::refused): another try ends the same way
+    Blocked(String),
 }
 
 impl std::fmt::Display for Failure {
@@ -133,6 +135,7 @@ impl std::fmt::Display for Failure {
             Self::Disk(e) => write!(f, "disk: {e}"),
             Self::Build(e) => write!(f, "build: {e}"),
             Self::Fenced(code) => write!(f, "fence: {code}"),
+            Self::Blocked(e) => write!(f, "blocked: {e}"),
         }
     }
 }

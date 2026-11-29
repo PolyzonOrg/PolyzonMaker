@@ -20,6 +20,7 @@ import functools
 import gc
 import hashlib
 import importlib
+import importlib.util
 import json
 import os
 import sys
@@ -28,6 +29,32 @@ import time
 import types
 from fnmatch import fnmatch
 from pathlib import Path
+
+
+class NoMatting:
+    """rembg imports pymatting, and pymatting numba, for an alpha matting no engine here asks for: each calls
+    rembg.remove without it. numba's compiled files carry no signature Windows knows, Smart App Control refuses
+    to load them, and the import alone ended the run (a letter of 2026-11-27). So pymatting is a stand-in,
+    which also spares the seconds numba takes to compile pymatting as it is imported."""
+
+    def find_spec(self, name, path=None, target=None):
+        return importlib.util.spec_from_loader(name, self, is_package=True) if name.split(".")[0] == "pymatting" else None
+
+    def create_module(self, spec):
+        return None
+
+    def exec_module(self, module):
+        def stand_in(name):
+            if name.startswith("__"):
+                raise AttributeError(name)
+
+            def never(*_, **__):
+                raise RuntimeError(f"pymatting.{name} is left out: alpha matting is off in Polyzon Maker")
+            return never
+        module.__getattr__ = stand_in
+
+
+sys.meta_path.insert(0, NoMatting())
 
 # Each Hugging Face repository the engines take, at one commit, with the hash of every file taken from it.
 # An engine's config.yaml names the code it builds (Hunyuan3D, TripoSR), so a file that is not the one
