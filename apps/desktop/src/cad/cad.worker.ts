@@ -8,12 +8,13 @@ import opencascade from 'replicad-opencascadejs';
 import occtWasm from 'replicad-opencascadejs/wasm?url';
 import Manifold from 'manifold-3d';
 import manifoldWasm from 'manifold-3d/manifold.wasm?url';
-import type { Manifold as ManifoldMesh, ManifoldToplevel } from 'manifold-3d';
+import type { ManifoldToplevel } from 'manifold-3d';
 import { floatingParts, separateBodies } from '../studio/chat/build-checks';
 import { CadProgramError, lockdown, outward, runCadProgram, type CadPart } from '../studio/cad/program';
-import { fromManifold, toManifold } from '../studio/tools/solid';
+import { toManifold } from '../studio/tools/solid';
 import { contacts, contactWarnings, type Contact } from './contacts';
 import { withLanguage, type Param } from './lang';
+import { mesher } from './meshes';
 import { travels, travelWarnings, type Motion, type Travel } from './motion';
 
 export interface CadRequest {
@@ -73,14 +74,6 @@ function tolerance(parts: CadPart[]) {
 	return { tolerance: Math.max(0.02, span / 5000), angularTolerance: 0.3 };
 }
 
-function trianglesOf(part: CadPart, quality: ReturnType<typeof tolerance>): Float32Array {
-	if (part.shape instanceof replicad.MeshShape) return fromManifold((part.shape as unknown as { wrapped: ManifoldMesh }).wrapped);
-	const { vertices, triangles } = part.shape.mesh(quality) as { vertices: number[]; triangles: number[] };
-	const out = new Float32Array(triangles.length * 3);
-	triangles.forEach((v, i) => out.set([vertices[v * 3], vertices[v * 3 + 1], vertices[v * 3 + 2]], i * 3));
-	return out;
-}
-
 /** What the solids say is wrong (a part in pieces, a part in the air, parts a print would fuse), and how the parts meet. */
 function check(parts: CadPart[], built: BuiltPart[], warnings: string[], quality: ReturnType<typeof tolerance>): Contact[] {
 	parts.forEach((p, i) => {
@@ -123,11 +116,12 @@ self.onmessage = async (e: MessageEvent<CadRequest>) => {
 		const lifted = (m: Motion | undefined): Motion | undefined => (m?.kind === 'turn' ? { ...m, pivot: [m.pivot[0], m.pivot[1], m.pivot[2] - lowest] } : m);
 		if (Number.isFinite(lowest) && Math.abs(lowest) > 0.05) parts = parts.map((p) => ({ ...p, shape: p.shape.translate(0, 0, -lowest), motion: lifted(motionOf(p)) }));
 		const quality = tolerance(parts);
+		const mesh = mesher(quality);
 		const built: BuiltPart[] = parts.map((p) => {
 			const [min, max] = p.shape.boundingBox.bounds as BuiltPart['min'][];
 			if (![...min, ...max].every(Number.isFinite)) throw new Error(`part «${p.name}» is empty: a cut took all of it?`);
-			const volume = p.shape instanceof replicad.MeshShape ? p.shape.volume() : replicad.measureVolume(p.shape);
-			return { name: p.name, color: p.color, min, max, volume: Math.round(Math.abs(volume)), kind: p.shape instanceof replicad.MeshShape ? 'mesh' : 'solid', triangles: trianglesOf(p, quality), motion: motionOf(p) };
+			const { triangles, volume } = mesh(p);
+			return { name: p.name, color: p.color, min, max, volume: Math.round(volume), kind: p.shape instanceof replicad.MeshShape ? 'mesh' : 'solid', triangles, motion: motionOf(p) };
 		});
 		const touching = check(parts, built, warnings, quality);
 		const moves = built.some((p) => p.motion) ? travels(mf, built, { touchMm: 2 * quality.tolerance }) : [];

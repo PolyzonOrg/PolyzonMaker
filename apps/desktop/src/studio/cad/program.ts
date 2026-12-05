@@ -284,6 +284,66 @@ interface ManifoldMesh {
 const MIRROR_NORMALS: Record<string, V3> = { YZ: [1, 0, 0], XZ: [0, 1, 0], XY: [0, 0, 1] };
 
 /**
+ * A solid's box is measured once. replicad measures it from the exact geometry
+ * each time it is read (BRepBndLib.AddOptimal), and the language reads it again
+ * and again (.at, .on, .p, the build's checks): 1.9 s of an 11 s laptop, all on
+ * rounded keys. Shapes never change, so the bounds are kept by shape; each read
+ * gets a box of its own, since replicad deletes the boxes it reads. A moved
+ * shape's box is its source's moved: of the 65 keys of a laptop laid out in a
+ * grid, one is measured, and only when a box is asked for.
+ */
+function keepBounds(r: R): void {
+	const proto = r.Shape.prototype;
+	const measure = Object.getOwnPropertyDescriptor(proto, 'boundingBox')?.get;
+	if (!measure) return;
+	const kept = new WeakMap<object, [V3, V3]>();
+	const movedFrom = new WeakMap<object, [object, V3]>();
+	/** The shape's bounds, or null for an empty shape (never kept: it is told empty where it is read). */
+	const boundsOf = (shape: object): [V3, V3] | null => {
+		let bounds = kept.get(shape);
+		if (bounds) return bounds;
+		const from = movedFrom.get(shape);
+		const source = from && boundsOf(from[0]);
+		if (from && source) bounds = [source[0].map((v, i) => v + from[1][i]) as V3, source[1].map((v, i) => v + from[1][i]) as V3];
+		else {
+			const box = measure.call(shape) as Replicad.BoundingBox;
+			const [min, max] = box.bounds as [V3, V3];
+			box.delete();
+			if (![...min, ...max].every(Number.isFinite)) return null;
+			bounds = [min, max];
+		}
+		kept.set(shape, bounds);
+		return bounds;
+	};
+	const translate = proto.translate as (this: object, ...args: unknown[]) => object;
+	(proto as unknown as { translate: typeof translate }).translate = function (this: object, ...args: unknown[]) {
+		const moved = translate.apply(this, args);
+		movedFrom.set(moved, [this, (typeof args[0] === 'number' ? [args[0], args[1] ?? 0, args[2] ?? 0] : args[0]) as V3]);
+		return moved;
+	};
+	Object.defineProperty(proto, 'boundingBox', {
+		configurable: true,
+		get(this: object) {
+			const bounds = boundsOf(this);
+			return bounds ? r.BoundingBox.fromBounds(bounds[0], bounds[1]) : measure.call(this);
+		}
+	});
+}
+
+/**
+ * A moved or turned copy shares its source's geometry, as OpenCascade allows
+ * for a rigid motion, instead of a copy of it (replicad asks for one): the
+ * mesher then triangulates the 65 keys of a laptop once. A mirror or a scale
+ * is copied all the same: OpenCascade does that itself.
+ */
+function shareGeometry(r: R): void {
+	const proto = r.Transformation.prototype as unknown as { transform(shape: unknown): unknown; wrapped: unknown; oc: { BRepBuilderAPI_Transform: new (s: unknown, t: unknown, copy: boolean, copyMesh: boolean) => { ModifiedShape(s: unknown): unknown } } };
+	proto.transform = function (this: typeof proto, shape: unknown) {
+		return new this.oc.BRepBuilderAPI_Transform(shape, this.wrapped, false, false).ModifiedShape(shape);
+	};
+}
+
+/**
  * replicad 1.1 moves a mesh through an OpenCascade transformation that comes
  * out wrong for a mesh: scale(2) halves it and ignores the centre, rotate(90)
  * skews it. A remix («make it twice as big», «turn it over») broke the
@@ -448,6 +508,8 @@ function guardOperations(r: R): void {
 	};
 	fixMeshTransforms(r);
 	mixKernels(r);
+	keepBounds(r);
+	shareGeometry(r);
 	// replicad frees the input of a transform, a loft or an extrusion (mirror,
 	// translate, loftWith…): on prod a wing used again after its mirror failed
 	// with «This object has been deleted». Inside a worker nothing is freed; the

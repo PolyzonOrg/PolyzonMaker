@@ -124,6 +124,27 @@ const PLANES: Record<Axis, string> = { x: 'YZ', y: 'XZ', z: 'XY' };
 
 const shown = (v: unknown) => (v === undefined ? 'nothing' : (JSON.stringify(v)?.slice(0, 50) ?? typeof v));
 
+/** The arguments as a key when they are plain values (numbers, text, lists, plain objects); else null. */
+function plainKey(args: unknown[]): string | null {
+	const plain = (v: unknown): boolean =>
+		v === undefined || v === null || ['number', 'string', 'boolean'].includes(typeof v) || (Array.isArray(v) ? v.every(plain) : typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype && Object.values(v as object).every(plain));
+	return args.every(plain) ? JSON.stringify(args) : null;
+}
+
+/**
+ * The word, remembering what it made from plain values: the second wheel(32, 26) of a car is the first one,
+ * not fourteen booleans again. Shapes never change, so sharing one is safe. A failed call is not kept.
+ */
+function remembered<F extends (...args: never[]) => unknown>(word: F): F {
+	const kept = new Map<string, unknown>();
+	return ((...args: Parameters<F>) => {
+		const key = plainKey(args);
+		if (key === null) return word(...args);
+		if (!kept.has(key)) kept.set(key, word(...args));
+		return kept.get(key);
+	}) as F;
+}
+
 function number(sig: string, name: string, v: unknown, above?: number): number {
 	if (typeof v !== 'number' || !Number.isFinite(v) || (above !== undefined && !(v > above))) {
 		throw new Error(`${sig}: ${name} must be a number${above === undefined ? '' : ` above ${above}`}, got ${shown(v)}`);
@@ -718,8 +739,13 @@ export function language(ctx: LangContext) {
 		ctx.marks.drops.add(name);
 	}
 
-	const words = { box, cyl, cone, ball, torus, pipe, lathe, poly, profile, sweep, loft, soft, hull, bar, rod, text, group, param, model, use, part, place, paint, drop };
-	const wrapped = { ...words, ...kit({ ...words, r, mf, api, make, wrapManifold, number, warn, Part }) };
+	// a word that makes a shape from plain values makes it once a build: shapes never change
+	const made = { box, cyl, cone, ball, torus, pipe, lathe, poly, profile, sweep, loft, soft, bar, rod, text };
+	const once = Object.fromEntries(Object.entries(made).map(([name, f]) => [name, remembered(f)])) as typeof made;
+	const words = { ...once, hull, group, param, model, use, part, place, paint, drop };
+	const ready = kit({ ...words, r, mf, api, make, wrapManifold, number, warn, Part });
+	const { wing, rotor, wheel, track, gear, spring } = ready;
+	const wrapped = { ...words, ...ready, ...Object.fromEntries(Object.entries({ wing, rotor, wheel, track, gear, spring }).map(([name, f]) => [name, remembered(f)])) };
 
 	/** What is in a program's `return`: parts by name, in nested lists and objects too, split by body. */
 	function finish(result: unknown): CadPart[] {
