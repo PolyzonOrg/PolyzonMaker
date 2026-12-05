@@ -5,32 +5,16 @@ import { pictures } from '../lib/scad';
 import type { Look } from '../studio/chat/scad-run';
 import { go } from '../lib/state.svelte';
 import { applyEdits } from './source';
-import type { BuiltPart } from './client';
-import { contactLine, type Contact } from './contacts';
-import { travelLine, type Travel } from './motion';
+import { partLines, partReport, report, type BuildState } from './report';
 
-export interface CadParam {
-	name: string;
-	value: number;
-	min: number;
-	max: number;
-	step: number;
-}
+export type { CadParam } from './report';
 
 export interface CadDesk {
-	read(): {
+	read(): BuildState & {
 		title: string;
 		code: string;
 		program: string;
-		compiling: boolean;
-		error: string | null;
-		parts: BuiltPart[];
 		stl: Uint8Array | null;
-		params: CadParam[];
-		warnings: string[];
-		contacts: Contact[];
-		travels: Travel[];
-		elapsed: number;
 	};
 	load(next: { title: string; code: string; program?: string }): void;
 	setCode(code: string): void;
@@ -51,43 +35,23 @@ export function openCad(open: CadDesk) {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const mm = (v: number) => String(Math.round(v * 10) / 10);
 
-/** Parts under one name are one line. */
-function lines(parts: BuiltPart[]) {
-	const named = new Map<string, BuiltPart[]>();
-	for (const p of parts) named.set(p.name, [...(named.get(p.name) ?? []), p]);
-	return [...named].map(([name, list]) => {
-		const min = [0, 1, 2].map((i) => Math.min(...list.map((p) => p.min[i])));
-		const max = [0, 1, 2].map((i) => Math.max(...list.map((p) => p.max[i])));
-		const count = list.length > 1 ? ` ×${list.length}` : '';
-		return `${name}${count} ${min.map((v, i) => mm(max[i] - v)).join('×')} @${min.map((v, i) => mm((v + max[i]) / 2)).join(',')}`;
-	});
-}
+/** The part lines a model was last told: after a change it hears what changed. */
+let told: Map<string, string> | undefined;
 
-/** What a build came to. */
-export function report(state: ReturnType<CadDesk['read']>): string {
-	if (state.compiling) return 'building; ask for status in a moment';
-	if (state.error) return `error: ${state.error}`;
-	if (!state.parts.length) return 'nothing built yet';
-	const all = (key: 'min' | 'max', pick: (...v: number[]) => number) => [0, 1, 2].map((i) => pick(...state.parts.map((p) => p[key][i])));
-	const [min, max] = [all('min', Math.min), all('max', Math.max)];
-	const params = state.params.map((p) => `${p.name}=${p.value} [${p.min}..${p.max}]`).join(' ');
-	return [
-		`built ${mm(state.elapsed / 1000)}s ${min.map((v, i) => mm(max[i] - v)).join('×')} mm`,
-		...lines(state.parts),
-		...(state.contacts.length ? [contactLine(state.contacts)] : []),
-		...(state.travels.length ? [travelLine(state.travels)] : []),
-		...(params ? [`params ${params}`] : []),
-		...state.warnings.map((w) => `! ${w}`)
-	].join('\n');
+/** What the build came to; `changes` answers with what changed since the last answer. */
+function answer(d: CadDesk, changes: boolean) {
+	const state = d.read();
+	const text = report(state, changes ? told : undefined);
+	if (!state.compiling && !state.error && state.parts.length) told = partLines(state.parts);
+	return { text };
 }
 
 /** Waits for the build to stand still, up to what a client will sit through. */
-async function built(d: CadDesk) {
+async function built(d: CadDesk, changes: boolean) {
 	await tick();
 	for (let waited = 0; d.read().compiling && waited < 45_000; waited += 50) await sleep(50);
-	return { text: report(d.read()) };
+	return answer(d, changes);
 }
 
 async function open(args: Record<string, unknown>) {
@@ -102,9 +66,9 @@ async function open(args: Record<string, unknown>) {
 	if (saved) d.load({ title: saved.title, code: saved.code, program: saved.id });
 	else if (example) d.load({ title: example.label, code: example.code });
 	else if (typeof args.code === 'string') d.load({ title: String(args.title ?? ''), code: args.code });
-	const answer = await built(d);
+	const done = await built(d, false);
 	const list = d.programs().map((p) => `${p.id} ${p.title}`);
-	return { text: [answer.text, `examples ${d.examples().map((e) => e.id).join(' ')}`, ...(list.length ? [`programs ${list.join(', ')}`] : [])].join('\n') };
+	return { text: [done.text, `examples ${d.examples().map((e) => e.id).join(' ')}`, ...(list.length ? [`programs ${list.join(', ')}`] : [])].join('\n') };
 }
 
 function needed() {
@@ -124,7 +88,7 @@ async function set(args: Record<string, unknown>) {
 		d.setParams(asked);
 	}
 	void d.compile();
-	return built(d);
+	return built(d, true);
 }
 
 async function view(args: Record<string, unknown>) {
@@ -141,7 +105,7 @@ async function view(args: Record<string, unknown>) {
 export async function cadCall(call: string, args: Record<string, unknown>) {
 	if (call === 'open') return open(args);
 	if (call === 'set') return set(args);
-	if (call === 'status') return { text: report(needed().read()) };
+	if (call === 'status') return typeof args.part === 'string' ? { text: partReport(needed().read(), args.part) } : answer(needed(), false);
 	if (call === 'view') return view(args);
 	if (call === 'finish') {
 		const d = needed();
