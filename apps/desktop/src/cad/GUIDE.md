@@ -58,3 +58,4 @@ draw, sketchCircle and the rest of replicad work; their shapes go into everythin
 place('part', x, y, z, rx, ry, rz)  paint('part', color)  drop('part')   the window writes these at the top
 
 Build, read the warnings, look with maker_cad_view, change a few words with maker_cad_set edits.
+The answer says how parts meet: `contacts lid–box touch, door–body gap 0.2 mm, pin–hole overlap 12 mm³`. Parts that come apart or move are separate parts; a moving one needs a 0.3–0.5 mm gap, or a print fuses it.
