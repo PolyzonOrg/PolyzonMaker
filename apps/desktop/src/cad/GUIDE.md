@@ -32,6 +32,11 @@ gear(teeth, module, h, bore)   spring(r, wire, coils, h)
 .rot(x, y, z)   about its own middle   .turn(deg, axis, pivot)
 .scale(k | [x, y, z])   .fit({ z: 80 })   .flip('x')
 
+## Moving parts
+.turns(deg | [from, to], axis, pivot)   it turns about an axis through pivot, right hand: a lid hinged at its back edge opens with lid.turns(-110, 'x', lid.p(0, 1, -1))
+.slides(x, y, z)   it slides this far: a drawer, drawer.slides(0, -80, 0)
+Its travel starts where it stands; placing it afterwards takes the motion along. The answer says what it hits: `motion lid turns 0..-110° about x: clear`.
+
 ## Copies
 .both('x', at)   this and its mirror; chain .both('x').both('y') for four
 .row(n, dx, dy, dz)   .grid(nx, ny, dx, dy)   .ring(n, R, axis)   centred on where it stands

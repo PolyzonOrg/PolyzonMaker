@@ -7,6 +7,7 @@ import { go } from '../lib/state.svelte';
 import { applyEdits } from './source';
 import type { BuiltPart } from './client';
 import { contactLine, type Contact } from './contacts';
+import { travelLine, type Travel } from './motion';
 
 export interface CadParam {
 	name: string;
@@ -28,6 +29,7 @@ export interface CadDesk {
 		params: CadParam[];
 		warnings: string[];
 		contacts: Contact[];
+		travels: Travel[];
 		elapsed: number;
 	};
 	load(next: { title: string; code: string; program?: string }): void;
@@ -75,6 +77,7 @@ export function report(state: ReturnType<CadDesk['read']>): string {
 		`built ${mm(state.elapsed / 1000)}s ${min.map((v, i) => mm(max[i] - v)).join('×')} mm`,
 		...lines(state.parts),
 		...(state.contacts.length ? [contactLine(state.contacts)] : []),
+		...(state.travels.length ? [travelLine(state.travels)] : []),
 		...(params ? [`params ${params}`] : []),
 		...state.warnings.map((w) => `! ${w}`)
 	].join('\n');

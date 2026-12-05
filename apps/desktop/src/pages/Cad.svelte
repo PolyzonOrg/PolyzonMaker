@@ -7,6 +7,7 @@
 	import { openCad, type CadParam } from '../cad/agent';
 	import { build, CadError, stlOf, warm, type BuiltPart } from '../cad/client';
 	import type { Contact } from '../cad/contacts';
+	import type { Travel } from '../cad/motion';
 	import { EXAMPLES } from '../cad/examples';
 	import { handle as onKeys } from '../lib/keys';
 	import { addPart, dropPart, modelsIn, placeOf, setPaint, setParam, setPlace, usesIn } from '../cad/source';
@@ -60,6 +61,9 @@
 	let params = $state<CadParam[]>([]);
 	let warnings = $state<string[]>([]);
 	let contacts = $state.raw<Contact[]>([]);
+	let travels = $state.raw<Travel[]>([]);
+	/** How far along their travel the moving parts are shown, 0 to 1. */
+	let pose = $state(0);
 	let failure = $state<string | null>(null);
 	let failedLine = $state<number | null>(null);
 	/** The error and the notes stay folded into chips over the model until asked for: they used to cover it. */
@@ -177,6 +181,8 @@
 			params = done.params;
 			warnings = done.warnings;
 			contacts = done.contacts;
+			travels = done.travels;
+			pose = 0;
 			viewer?.show(done.parts, fitNext);
 			fitNext = false;
 		} catch (error) {
@@ -223,6 +229,7 @@
 		params = [];
 		warnings = [];
 		contacts = [];
+		travels = [];
 		failure = null;
 		picked = null;
 		hidden = new Set();
@@ -328,7 +335,7 @@
 	}
 
 	openCad({
-		read: () => ({ title, code, program, compiling, error: failure, parts, stl, params, warnings, contacts, elapsed: Math.round(elapsed) }),
+		read: () => ({ title, code, program, compiling, error: failure, parts, stl, params, warnings, contacts, travels, elapsed: Math.round(elapsed) }),
 		load: (next) => {
 			if (dirty) void core.saveProgram({ id: program, title: name, code, kind: 'cad' });
 			load(next, false);
@@ -479,6 +486,11 @@
 					<input class="input small" type="number" min={param.min} max={param.max} step={param.step} value={param.value} onchange={(e) => changeParam(param.name, +e.currentTarget.value)} />
 				</label>
 			{/each}
+		{/if}
+
+		{#if travels.length}
+			<h2>{t('cad.motion')}</h2>
+			<input class="range" aria-label={t('cad.motion')} style:--range-p={pose} type="range" min="0" max="1" step="0.01" value={pose} oninput={(e) => viewer?.pose((pose = +e.currentTarget.value))} />
 		{/if}
 
 		{#if names.length}

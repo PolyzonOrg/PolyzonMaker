@@ -14,6 +14,7 @@ import { CadProgramError, lockdown, outward, runCadProgram, type CadPart } from 
 import { fromManifold, toManifold } from '../studio/tools/solid';
 import { contacts, contactWarnings, type Contact } from './contacts';
 import { withLanguage, type Param } from './lang';
+import { travels, travelWarnings, type Motion, type Travel } from './motion';
 
 export interface CadRequest {
 	code: string;
@@ -35,6 +36,8 @@ export interface BuiltPart {
 	/** Exact solid (rounds, exports to STEP) or smooth mesh. */
 	kind: 'solid' | 'mesh';
 	triangles: Float32Array;
+	/** How it moves, when the program said so. */
+	motion?: Motion;
 }
 
 export interface Built {
@@ -43,6 +46,8 @@ export interface Built {
 	warnings: string[];
 	/** How the parts meet: overlaps, touches and gaps under 2 mm. */
 	contacts: Contact[];
+	/** Each moving part through its travel: what it hits, how near it passes. */
+	travels: Travel[];
 	step: Uint8Array | null;
 }
 
@@ -113,18 +118,23 @@ self.onmessage = async (e: MessageEvent<CadRequest>) => {
 		const context = withLanguage({ values, params, programs }, { meshes, warnings, manifold: mf }, replicad);
 		let parts = await runCadProgram(replicad, code, context, () => lockdown(self as unknown as Record<string, unknown>));
 		const lowest = Math.min(...parts.map((p) => (p.shape.boundingBox.bounds as number[][])[0][2]));
-		if (Number.isFinite(lowest) && Math.abs(lowest) > 0.05) parts = parts.map((p) => ({ ...p, shape: p.shape.translate(0, 0, -lowest) }));
+		const motionOf = (p: CadPart) => (p as { motion?: Motion }).motion;
+		// a turning part's hinge goes down with the model when it is set on the bed
+		const lifted = (m: Motion | undefined): Motion | undefined => (m?.kind === 'turn' ? { ...m, pivot: [m.pivot[0], m.pivot[1], m.pivot[2] - lowest] } : m);
+		if (Number.isFinite(lowest) && Math.abs(lowest) > 0.05) parts = parts.map((p) => ({ ...p, shape: p.shape.translate(0, 0, -lowest), motion: lifted(motionOf(p)) }));
 		const quality = tolerance(parts);
 		const built: BuiltPart[] = parts.map((p) => {
 			const [min, max] = p.shape.boundingBox.bounds as BuiltPart['min'][];
 			if (![...min, ...max].every(Number.isFinite)) throw new Error(`part «${p.name}» is empty: a cut took all of it?`);
 			const volume = p.shape instanceof replicad.MeshShape ? p.shape.volume() : replicad.measureVolume(p.shape);
-			return { name: p.name, color: p.color, min, max, volume: Math.round(Math.abs(volume)), kind: p.shape instanceof replicad.MeshShape ? 'mesh' : 'solid', triangles: trianglesOf(p, quality) };
+			return { name: p.name, color: p.color, min, max, volume: Math.round(Math.abs(volume)), kind: p.shape instanceof replicad.MeshShape ? 'mesh' : 'solid', triangles: trianglesOf(p, quality), motion: motionOf(p) };
 		});
 		const touching = check(parts, built, warnings, quality);
+		const moves = built.some((p) => p.motion) ? travels(mf, built, { touchMm: 2 * quality.tolerance }) : [];
+		warnings.push(...travelWarnings(moves));
 		const solids = parts.filter((p) => !(p.shape instanceof replicad.MeshShape));
 		const file = step && solids.length === parts.length ? new Uint8Array(await replicad.exportSTEP(solids.map((p) => ({ shape: p.shape as replicad.Shape3D, name: p.name, ...(p.color ? { color: p.color } : {}) }))).arrayBuffer()) : null;
-		post({ ok: true, parts: built, params, warnings, contacts: touching, step: file }, [...built.map((p) => p.triangles.buffer), ...(file ? [file.buffer] : [])]);
+		post({ ok: true, parts: built, params, warnings, contacts: touching, travels: moves, step: file }, [...built.map((p) => p.triangles.buffer), ...(file ? [file.buffer] : [])]);
 	} catch (error) {
 		post({ ok: false, error: error instanceof Error ? error.message : String(error), line: error instanceof CadProgramError ? error.line : null, params });
 	}

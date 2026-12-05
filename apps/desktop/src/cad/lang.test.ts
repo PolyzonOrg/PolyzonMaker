@@ -326,3 +326,25 @@ describe('ready parts', () => {
 		expect(parts.length).toBeGreaterThanOrEqual(4);
 	});
 });
+
+describe('a part that moves', () => {
+	const motionOf = (parts: CadPart[], name: string) => (parts.find((p) => p.name === name) as { motion?: unknown } | undefined)?.motion;
+	const close = (got: number[], want: number[]) => got.forEach((v, i) => expect(v).toBeCloseTo(want[i], 6));
+
+	it('says how it turns or slides, and the whole travel by default starts where it stands', async () => {
+		const { parts } = await build("return { box: box(60, 40, 30), lid: box(60, 40, 4).z(30).turns(-110, 'x', [0, 20, 30]), drawer: box(20, 20, 20).slides(0, -80, 0) }");
+		expect(motionOf(parts, 'lid')).toEqual({ kind: 'turn', axis: [1, 0, 0], pivot: [0, 20, 30], from: 0, to: -110 });
+		expect(motionOf(parts, 'drawer')).toEqual({ kind: 'slide', by: [0, -80, 0] });
+		expect(motionOf(parts, 'box')).toBeUndefined();
+	});
+
+	it('takes its motion along when placed afterwards, turned or mirrored', async () => {
+		const { parts } = await build("const lid = box(10, 10, 2).turns([0, 90], 'x', [0, 5, 0]); return { a: lid.move(10, 0, 0), b: lid.turn(90, 'z', [0, 0, 0]), c: box(10, 10, 2).slides(0, -80, 0).turn(90, 'z', [0, 0, 0]), d: lid.flip('y') }");
+		const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((n) => motionOf(parts, n) as { pivot?: number[]; axis?: number[]; by?: number[] });
+		close(a.pivot!, [10, 5, 0]);
+		close(b.pivot!, [-5, 0, 0]);
+		close(b.axis!, [0, 1, 0]);
+		close(c.by!, [80, 0, 0]);
+		close(d.axis!, [-1, 0, 0]);
+	});
+});
