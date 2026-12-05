@@ -12,6 +12,7 @@ import type { Manifold as ManifoldMesh, ManifoldToplevel } from 'manifold-3d';
 import { floatingParts, separateBodies } from '../studio/chat/build-checks';
 import { CadProgramError, lockdown, outward, runCadProgram, type CadPart } from '../studio/cad/program';
 import { fromManifold, toManifold } from '../studio/tools/solid';
+import { contacts, contactWarnings, type Contact } from './contacts';
 import { withLanguage, type Param } from './lang';
 
 export interface CadRequest {
@@ -40,6 +41,8 @@ export interface Built {
 	parts: BuiltPart[];
 	params: Param[];
 	warnings: string[];
+	/** How the parts meet: overlaps, touches and gaps under 2 mm. */
+	contacts: Contact[];
 	step: Uint8Array | null;
 }
 
@@ -73,8 +76,8 @@ function trianglesOf(part: CadPart, quality: ReturnType<typeof tolerance>): Floa
 	return out;
 }
 
-/** What the solids say is wrong: a part in pieces, a part in the air. */
-function check(parts: CadPart[], built: BuiltPart[], warnings: string[]) {
+/** What the solids say is wrong (a part in pieces, a part in the air, parts a print would fuse), and how the parts meet. */
+function check(parts: CadPart[], built: BuiltPart[], warnings: string[], quality: ReturnType<typeof tolerance>): Contact[] {
 	parts.forEach((p, i) => {
 		if (p.shape instanceof replicad.MeshShape || (p as { loose?: boolean }).loose) return;
 		const pieces = separateBodies(built[i].triangles, false);
@@ -88,19 +91,14 @@ function check(parts: CadPart[], built: BuiltPart[], warnings: string[]) {
 		min: [0, 1, 2].map((c) => Math.min(...list.map((i) => built[i].min[c]))) as BuiltPart['min'],
 		max: [0, 1, 2].map((c) => Math.max(...list.map((i) => built[i].max[c]))) as BuiltPart['max']
 	}));
-	warnings.push(
-		...floatingParts(boxes, (i, j) => {
-			let nearest = Infinity;
-			for (const a of bodies[i]) {
-				for (const b of bodies[j]) {
-					const [p, q] = [parts[a].shape, parts[b].shape];
-					if (p instanceof replicad.MeshShape || q instanceof replicad.MeshShape) return 0;
-					nearest = Math.min(nearest, replicad.measureDistanceBetween(p, q));
-				}
-			}
-			return nearest;
-		})
-	);
+	const near = contacts(mf, built, { touchMm: 2 * quality.tolerance });
+	const distance = (a: string, b: string) => {
+		const c = near.contacts.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
+		// a pair left unmeasured counts as touching: a missed warning, never a false one
+		return c ? (c.kind === 'gap' ? c.amount : 0) : near.complete ? Infinity : 0;
+	};
+	warnings.push(...floatingParts(boxes, (i, j) => distance(names[i], names[j])), ...contactWarnings(near.contacts));
+	return near.contacts;
 }
 
 self.onmessage = async (e: MessageEvent<CadRequest>) => {
@@ -123,10 +121,10 @@ self.onmessage = async (e: MessageEvent<CadRequest>) => {
 			const volume = p.shape instanceof replicad.MeshShape ? p.shape.volume() : replicad.measureVolume(p.shape);
 			return { name: p.name, color: p.color, min, max, volume: Math.round(Math.abs(volume)), kind: p.shape instanceof replicad.MeshShape ? 'mesh' : 'solid', triangles: trianglesOf(p, quality) };
 		});
-		check(parts, built, warnings);
+		const touching = check(parts, built, warnings, quality);
 		const solids = parts.filter((p) => !(p.shape instanceof replicad.MeshShape));
 		const file = step && solids.length === parts.length ? new Uint8Array(await replicad.exportSTEP(solids.map((p) => ({ shape: p.shape as replicad.Shape3D, name: p.name, ...(p.color ? { color: p.color } : {}) }))).arrayBuffer()) : null;
-		post({ ok: true, parts: built, params, warnings, step: file }, [...built.map((p) => p.triangles.buffer), ...(file ? [file.buffer] : [])]);
+		post({ ok: true, parts: built, params, warnings, contacts: touching, step: file }, [...built.map((p) => p.triangles.buffer), ...(file ? [file.buffer] : [])]);
 	} catch (error) {
 		post({ ok: false, error: error instanceof Error ? error.message : String(error), line: error instanceof CadProgramError ? error.line : null, params });
 	}

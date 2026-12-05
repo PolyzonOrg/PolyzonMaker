@@ -6,6 +6,7 @@ import type { Look } from '../studio/chat/scad-run';
 import { go } from '../lib/state.svelte';
 import { applyEdits } from './source';
 import type { BuiltPart } from './client';
+import { contactLine, type Contact } from './contacts';
 
 export interface CadParam {
 	name: string;
@@ -26,6 +27,7 @@ export interface CadDesk {
 		stl: Uint8Array | null;
 		params: CadParam[];
 		warnings: string[];
+		contacts: Contact[];
 		elapsed: number;
 	};
 	load(next: { title: string; code: string; program?: string }): void;
@@ -72,6 +74,7 @@ export function report(state: ReturnType<CadDesk['read']>): string {
 	return [
 		`built ${mm(state.elapsed / 1000)}s ${min.map((v, i) => mm(max[i] - v)).join('×')} mm`,
 		...lines(state.parts),
+		...(state.contacts.length ? [contactLine(state.contacts)] : []),
 		...(params ? [`params ${params}`] : []),
 		...state.warnings.map((w) => `! ${w}`)
 	].join('\n');

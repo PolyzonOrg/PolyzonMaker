@@ -6,6 +6,7 @@
 	import { app, go } from '../lib/state.svelte';
 	import { openCad, type CadParam } from '../cad/agent';
 	import { build, CadError, stlOf, warm, type BuiltPart } from '../cad/client';
+	import type { Contact } from '../cad/contacts';
 	import { EXAMPLES } from '../cad/examples';
 	import { handle as onKeys } from '../lib/keys';
 	import { addPart, dropPart, modelsIn, placeOf, setPaint, setParam, setPlace, usesIn } from '../cad/source';
@@ -58,6 +59,7 @@
 	let built = $state('');
 	let params = $state<CadParam[]>([]);
 	let warnings = $state<string[]>([]);
+	let contacts = $state.raw<Contact[]>([]);
 	let failure = $state<string | null>(null);
 	let failedLine = $state<number | null>(null);
 	/** The error and the notes stay folded into chips over the model until asked for: they used to cover it. */
@@ -174,6 +176,7 @@
 			built = source;
 			params = done.params;
 			warnings = done.warnings;
+			contacts = done.contacts;
 			viewer?.show(done.parts, fitNext);
 			fitNext = false;
 		} catch (error) {
@@ -219,6 +222,7 @@
 		parts = [];
 		params = [];
 		warnings = [];
+		contacts = [];
 		failure = null;
 		picked = null;
 		hidden = new Set();
@@ -324,7 +328,7 @@
 	}
 
 	openCad({
-		read: () => ({ title, code, program, compiling, error: failure, parts, stl, params, warnings, elapsed: Math.round(elapsed) }),
+		read: () => ({ title, code, program, compiling, error: failure, parts, stl, params, warnings, contacts, elapsed: Math.round(elapsed) }),
 		load: (next) => {
 			if (dirty) void core.saveProgram({ id: program, title: name, code, kind: 'cad' });
 			load(next, false);
