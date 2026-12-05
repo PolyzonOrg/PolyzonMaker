@@ -5,6 +5,7 @@
  */
 import type { BuiltPart } from './client';
 import { contactLine, type Contact } from './contacts';
+import { factLines, facts } from './facts';
 import { travelLine, type Travel } from './motion';
 import { printLine, type PrintSummary } from './printing';
 
@@ -94,6 +95,8 @@ export function partReport(state: BuildState, name: string): string {
 	return [
 		partLines(list).get(name)!,
 		`volume ${Math.round(volume)} mm³, ${kinds}`,
+		// what it is made of, from its first copy: faces to mate with, holes and pegs to fit
+		...factLines(facts(list[0].triangles)),
 		...(meets.length ? [contactLine(meets)] : []),
 		...(moves.length ? [travelLine(moves)] : []),
 		...state.warnings.filter((w) => w.includes(`«${name}»`)).map((w) => `! ${w}`)

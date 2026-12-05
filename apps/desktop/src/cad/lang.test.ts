@@ -3,9 +3,11 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as replicad from 'replicad';
 import opencascade from 'replicad-opencascadejs';
 import Manifold from 'manifold-3d';
-import type { ManifoldToplevel } from 'manifold-3d';
+import type { ManifoldToplevel, Manifold as Solid } from 'manifold-3d';
 import { runCadProgram, type CadPart } from '../studio/cad/program';
 import { withLanguage, type Param } from './lang';
+import { facts } from './facts';
+import { fromManifold } from '../studio/tools/solid';
 
 let mf: ManifoldToplevel;
 
@@ -346,5 +348,48 @@ describe('a part that moves', () => {
 		close(b.axis!, [0, 1, 0]);
 		close(c.by!, [80, 0, 0]);
 		close(d.axis!, [-1, 0, 0]);
+	});
+});
+
+describe('finished models', () => {
+	/** Models of the library as the worker hands them over: Manifold meshes. */
+	function library() {
+		const { Manifold: M } = mf;
+		const plate = M.cube([40, 30, 10], true).translate([0, 0, 5]).subtract(M.cylinder(12, 3, 3, 48, true).translate([10, 5, 5]));
+		const pin = M.cylinder(20, 2.9, 2.9, 48, true).rotate([0, 90, 0]);
+		const cap = M.cube([20, 20, 5], true);
+		const crumbs = M.cube([10, 10, 10]).add(M.cube([2, 2, 2]).translate([30, 0, 0]));
+		return Object.fromEntries(Object.entries({ plate, pin, cap, crumbs }).map(([name, m]) => [name, new replicad.MeshShape(m as never)]));
+	}
+	const run = async (code: string) => {
+		const warnings: string[] = [];
+		return runCadProgram(replicad, code, withLanguage({ params: [] }, { warnings, manifold: mf, meshes: library() }, replicad));
+	};
+	const trisOf = (p: CadPart) => fromManifold((p.shape as unknown as { wrapped: Solid }).wrapped);
+
+	it('puts a pin into a hole and a cap face down on a face', async () => {
+		const parts = await run("const plate = model('plate'), pin = model('pin'), cap = model('cap')\nconst top = plate.flats().find((f) => f.side === 'top')\nreturn { plate, pin: pin.mate(plate, pin.pegs()[0], plate.holes()[0]), cap: cap.mate(plate, 'bottom', top, { u: -8 }) }");
+		const pin = box(parts.find((p) => p.name === 'pin')!);
+		expect([(pin.min[0] + pin.max[0]) / 2, (pin.min[1] + pin.max[1]) / 2, (pin.min[2] + pin.max[2]) / 2].map((k) => Math.round(k * 10) / 10)).toEqual([10, 5, 5]);
+		expect(pin.max[2] - pin.min[2]).toBeCloseTo(20, 1);
+		const cap = box(parts.find((p) => p.name === 'cap')!);
+		expect(cap.min[2]).toBeCloseTo(10, 2);
+		expect((cap.min[0] + cap.max[0]) / 2).toBeCloseTo(-8, 2);
+	});
+
+	it('bores a hole wider or narrower, plugs it, trims, lengthens and keeps the biggest piece', async () => {
+		const parts = await run("const plate = model('plate'), hole = plate.holes()[0]\nreturn { wide: plate.bore(hole, 8), narrow: plate.bore(hole, 3), plugged: plate.plug(hole), low: plate.trim('z', 0, 4), long: plate.stretch('x', 0, 20), short: plate.stretch('x', -10, -5), one: model('crumbs').biggest() }");
+		const named = (name: string) => parts.find((p) => p.name === name)!;
+		expect(facts(trisOf(named('wide'))).holes[0].d).toBeCloseTo(8, 1);
+		expect(facts(trisOf(named('narrow'))).holes[0].d).toBeCloseTo(3, 1);
+		expect(facts(trisOf(named('plugged'))).holes).toEqual([]);
+		expect(box(named('low')).max[2]).toBeCloseTo(4, 2);
+		const long = facts(trisOf(named('long')));
+		expect(box(named('long')).max[0] - box(named('long')).min[0]).toBeCloseTo(60, 2);
+		expect(long.holes[0].d).toBeCloseTo(6, 1);
+		expect(long.holes[0].at[0]).toBeCloseTo(30, 1);
+		expect(box(named('short')).max[0] - box(named('short')).min[0]).toBeCloseTo(35, 2);
+		const one = box(named('one'));
+		expect(one.max.map((k, i) => k - one.min[i])).toEqual([10, 10, 10]);
 	});
 });

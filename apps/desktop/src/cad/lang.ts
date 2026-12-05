@@ -15,6 +15,7 @@ import type { Manifold, ManifoldToplevel } from 'manifold-3d';
 import { loftBody, type Station } from '../studio/cad/body';
 import { rayHit, SHADOWED, type CadApi, type CadPart, type ProgramContext } from '../studio/cad/program';
 import { sdfApi } from '../studio/cad/sculpt';
+import { basis, facts, type Facts, type Flat, type Round } from './facts';
 import { kit } from './kit';
 import { rotation, type Motion } from './motion';
 
@@ -460,7 +461,158 @@ export function language(ctx: LangContext) {
 			const sig = '.to(other, side, u, v, sink)';
 			return seat(this, partArg(sig, other), sideArg(sig, side), u, v, sink);
 		}
+
+		/** Its biggest flat faces, biggest first: { n, at, size, area, side }. */
+		flats(most = 8): Flat[] {
+			return factsOf(this).flats.slice(0, most);
+		}
+		/** Its round holes, widest first: { d, axis, at, length, ends, open }. */
+		holes(): Round[] {
+			return factsOf(this).holes;
+		}
+		/** Its pins, shafts and bosses, thickest first. */
+		pegs(): Round[] {
+			return factsOf(this).pegs;
+		}
+
+		/**
+		 * Moves this one so that `mine` meets `theirs` of `other`: two flats face to face (`gap` apart, `spin` about
+		 * their normal, `u`, `v` across the face), or a hole or peg on one axis with another (`slide` along it).
+		 * A side name stands for that side of the bounding box.
+		 */
+		mate(other: Part, mine: Feature, theirs: Feature, how: { gap?: number; spin?: number; u?: number; v?: number; slide?: number } = {}) {
+			const sig = '.mate(other, mine, theirs, { gap, spin, u, v, slide })';
+			const a = featureOf(sig, this, mine);
+			const b = featureOf(sig, partArg(sig, other), theirs);
+			const { gap = 0, spin = 0, u = 0, v = 0, slide = 0 } = how;
+			if ('n' in a && 'n' in b) {
+				let moved = aligned(this, a.n, negated(b.n), a.at);
+				if (spin) moved = moved.turn(number(sig, 'spin', spin), b.n, a.at);
+				const [across, up] = basis(b.n);
+				return moved.move(...([0, 1, 2].map((i) => b.at[i] + b.n[i] * gap + across[i] * u + up[i] * v - a.at[i]) as V3));
+			}
+			if ('axis' in a && 'axis' in b) {
+				const along = a.axis[0] * b.axis[0] + a.axis[1] * b.axis[1] + a.axis[2] * b.axis[2] < 0 ? negated(b.axis) : b.axis;
+				let moved = aligned(this, a.axis, along, a.at);
+				if (spin) moved = moved.turn(number(sig, 'spin', spin), b.axis, a.at);
+				return moved.move(...([0, 1, 2].map((i) => b.at[i] + b.axis[i] * slide - a.at[i]) as V3));
+			}
+			throw new Error(`${sig}: mate a flat with a flat (or a side), or a hole or peg with a hole or peg`);
+		}
+
+		/** This hole made `d` across, wider or narrower, as deep as it was. */
+		bore(hole: Round, d: number) {
+			const sig = '.bore(hole, d)';
+			const h = roundArg(sig, hole);
+			number(sig, 'd', d, 0);
+			const one = d < h.d ? this.plug(h) : this.whole();
+			// past an open end, so the cut leaves no skin; a blind hole keeps its floor
+			const start = h.open[0] ? h.ends[0].map((k, i) => k - h.axis[i]) : h.ends[0];
+			const end = h.open[1] ? h.ends[1].map((k, i) => k + h.axis[i]) : h.ends[1];
+			const drill = r.makeCylinder(d / 2, Math.hypot(...minus(end as V3, start as V3)), start as V3, h.axis) as Shape;
+			return one.each((s) => s.cut(drill as never) as Shape);
+		}
+		/** This hole filled up. */
+		plug(hole: Round) {
+			const h = roundArg('.plug(hole)', hole);
+			const fill = r.makeCylinder(h.d / 2 + 0.01, h.length, h.ends[0], h.axis) as Shape;
+			return this.whole().each((s) => s.fuse(fill as never) as Shape);
+		}
+		/** Only what lies between `from` and `to` along an axis: trim('z', 0, 30). */
+		trim(axis: Axis, from = -Infinity, to = Infinity) {
+			const sig = '.trim(axis, from, to)';
+			if (!AXES[axis]) throw new Error(`${sig}: axis must be x, y or z, got ${shown(axis)}`);
+			const k = 'xyz'.indexOf(axis);
+			const { min, max } = this.box;
+			const [lo, hi] = [min.map((c) => c - 1), max.map((c) => c + 1)];
+			lo[k] = Math.max(lo[k], from);
+			hi[k] = Math.min(hi[k], to);
+			if (!(hi[k] > lo[k])) throw new Error(`${sig}: nothing of it lies between ${from} and ${to} along ${axis}`);
+			const tool = r.makeBox(lo as V3, hi as V3) as Shape;
+			return this.each((s) => s.intersect(tool as never) as Shape);
+		}
+		/**
+		 * Longer by `by` across the plane at `at` along an axis, or shorter when `by` is negative: what lies past
+		 * the plane moves on and the cross-section there fills the gap, so holes and ends keep their size.
+		 */
+		stretch(axis: Axis, at: number, by: number) {
+			const sig = '.stretch(axis, at, by)';
+			if (!AXES[axis]) throw new Error(`${sig}: axis must be x, y or z, got ${shown(axis)}`);
+			number(sig, 'at', at);
+			number(sig, 'by', by);
+			const normal = AXES[axis];
+			// the cross-section is taken across Z: the axis is turned onto Z and back
+			const toZ: V3 = axis === 'x' ? [0, -90, 0] : axis === 'y' ? [90, 0, 0] : [0, 0, 0];
+			return this.each((s) => {
+				const m = manifoldOf(s);
+				const [above, below] = m.splitByPlane(normal, at);
+				if (by < 0) return wrapManifold(below.add(m.splitByPlane(normal, at - by)[0].translate(normal.map((k) => k * by) as V3)));
+				const slab = mf.Manifold.extrude(m.rotate(toZ).slice(at), by).translate([0, 0, at]).rotate(negated(toZ));
+				return wrapManifold(mf.Manifold.union([below, slab, above.translate(normal.map((k) => k * by) as V3)]));
+			});
+		}
+		/** Its pieces that do not touch each other, biggest first. */
+		pieces(): Part[] {
+			const out = this.bodies.flatMap((b) => manifoldOf(b.shape).decompose().map((m) => ({ volume: m.volume(), part: new Part([{ ...b, shape: wrapManifold(m) }]) })));
+			return out.sort((a, b) => b.volume - a.volume).map((p) => p.part);
+		}
+		/** Only its biggest piece: loose bits and crumbs go. */
+		biggest() {
+			return this.pieces()[0];
+		}
+		/** Its bodies as one. */
+		private whole(): Part {
+			return this.bodies.length > 1 ? this.add() : this;
+		}
 	}
+
+	type Feature = Flat | Round | Side;
+	const facts$ = new WeakMap<Part, Facts>();
+
+	/** What its surfaces are made of, once per part. */
+	function factsOf(part: Part): Facts {
+		let known = facts$.get(part);
+		if (!known) {
+			const soup = part.bodies.map(({ shape }) => {
+				const { vertices, triangles } = surface(shape);
+				const out = new Float32Array(triangles.length * 3);
+				triangles.forEach((v, i) => out.set([vertices[v * 3], vertices[v * 3 + 1], vertices[v * 3 + 2]], i * 3));
+				return out;
+			});
+			const all = new Float32Array(soup.reduce((n, s) => n + s.length, 0));
+			soup.reduce((at, s) => (all.set(s, at), at + s.length), 0);
+			known = facts(all);
+			facts$.set(part, known);
+		}
+		return known;
+	}
+
+	const isV3 = (v: unknown): v is V3 => Array.isArray(v) && v.length === 3 && v.every((k) => typeof k === 'number' && Number.isFinite(k));
+
+	function featureOf(sig: string, part: Part, f: Feature): Flat | Round {
+		if (typeof f === 'string') return { n: SIDES[sideArg(sig, f)].n, at: sidePoint(part, f), size: [0, 0], area: 0 };
+		if (f && typeof f === 'object' && 'n' in f && isV3(f.n) && isV3(f.at)) return f;
+		if (f && typeof f === 'object' && 'axis' in f && isV3(f.axis) && isV3(f.at)) return f;
+		throw new Error(`${sig}: a side name, or a flat, hole or peg from .flats() .holes() .pegs(), got ${shown(f)}`);
+	}
+
+	function roundArg(sig: string, h: Round): Round {
+		if (h && typeof h === 'object' && isV3(h.axis) && Array.isArray(h.ends) && h.ends.every(isV3) && typeof h.d === 'number') return { ...h, open: h.open ?? [true, true] };
+		throw new Error(`${sig}: a hole from .holes(), got ${shown(h)}`);
+	}
+
+	/** Turned about `pivot` so that direction `from` points along `to`. */
+	function aligned(part: Part, from: V3, to: V3, pivot: V3): Part {
+		const cos = Math.max(-1, Math.min(1, from[0] * to[0] + from[1] * to[1] + from[2] * to[2]));
+		if (cos > 1 - 1e-12) return part;
+		let axis: V3 = [from[1] * to[2] - from[2] * to[1], from[2] * to[0] - from[0] * to[2], from[0] * to[1] - from[1] * to[0]];
+		// opposite: half a turn about any line square to it
+		if (Math.hypot(...axis) < 1e-9) axis = Math.abs(from[0]) < 0.9 ? [0, -from[2], from[1]] : [-from[2], 0, from[0]];
+		return part.turn((Math.acos(cos) * 180) / Math.PI, axis, pivot);
+	}
+
+	/** The Manifold solid of a shape: a solid is meshed first. */
+	const manifoldOf = (s: Shape) => ((isMesh(s) ? s : api.toMesh(s)) as unknown as { wrapped: Manifold }).wrapped;
 
 	function sideArg(sig: string, side: Side) {
 		if (!SIDES[side]) throw new Error(`${sig}: side must be ${Object.keys(SIDES).join(', ')}, got ${shown(side)}`);

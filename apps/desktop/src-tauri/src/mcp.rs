@@ -471,7 +471,7 @@ fn tools() -> Value {
             "edits": { "type": "array", "items": { "type": "object", "properties": { "find": { "type": "string" }, "put": { "type": "string" } }, "required": ["find", "put"] } },
             "params": { "type": "object" }, "code": { "type": "string" }
         }), &[]),
-        tool("maker_cad_status", "Where the build stands, after an answer that says building; every part. With part, that one part: size, place, volume, how it meets the others, how it moves.", json!({
+        tool("maker_cad_status", "Where the build stands, after an answer that says building; every part. With part, that one part: size, place, volume, its flat faces, holes and pegs with their axes and diameters, how it meets the others, how it moves. Read this before fitting or joining models of the library.", json!({
             "part": { "type": "string" }
         }), &[]),
         tool("maker_cad_view", "Shows the model in one image: up to four sides, each cell cell px wide (default 256). One part alone, or a section to see inside. Look after a build instead of reasoning about it. With print, the faces coloured by what they are to a printer: on the bed, short overhang or bridge, needs supports, wall under 0.8 mm.", json!({

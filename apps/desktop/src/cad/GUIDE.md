@@ -56,6 +56,22 @@ group(a, b, …)   moves as one and keeps colours
 .p(x, y, z)   a point of the bounding box by fractions, -1 to 1: p(0, 0, 1) is the middle of the top
 .corners(inset, side)
 
+## Finished models
+A model of the library is a mesh with no program behind it; read what it is made of, then fit it.
+.flats(n)   its biggest flat faces: { n, at, size, area, side }   .holes()   round holes, widest first: { d, axis, at, length, ends, open }   .pegs()   pins, shafts, bosses, the same
+.mate(b, mine, theirs, { gap, spin, u, v, slide })   moves this one so that its face meets b's: two flats face to face (a side name is that side of the box), or a peg or hole on one axis with another
+.bore(hole, d)   the hole made d across, wider or narrower   .plug(hole)   filled
+.trim('z', from, to)   only what lies between   .stretch('x', at, by)   longer (shorter when by < 0) across the plane at: the section there fills the gap, holes keep their size
+.pieces()   the pieces that do not touch, biggest first   .biggest()   loose bits and crumbs gone
+.cut .add .keep .hole .on .scale work on meshes as on solids; after .stretch .pieces .biggest even a solid is a mesh.
+Joining two or three models: maker_cad_status with part lists each one's flats, holes and pegs; fit each (bore, trim, add a boss or a tab), then mate them; the answer's contacts line shows whether they meet. On FDM, parts printed apart: a peg slides in a hole 0.3–0.4 mm wider across, presses into one 0.1–0.15 mm wider; a screw wants a hole 0.2–0.3 mm over its size. Parts printed together in place need 0.3–0.5 mm of air all round, or they fuse (the contacts note says so).
+
+```js
+const base = model('Bracket'), motor = model('Motor')
+const shaft = motor.pegs()[0], seat = base.holes()[0]
+return { base: base.bore(seat, shaft.d + 0.4), motor: motor.mate(base, shaft, seat, { slide: 5 }) }
+```
+
 ## Other
 param('width', 120, 40, 300, 5)   a number the window shows as a slider; set it by name
 sdf.sphere, sdf.box, sdf.capsule, sdf.tube, sdf.union(k, …), sdf.cut(k, …), sdf.mesh(shape, detail)   sculpting with blends
