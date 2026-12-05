@@ -64,7 +64,7 @@ export function build(request: CadRequest, signal?: AbortSignal): Promise<Built>
 }
 
 /** The whole model as one binary STL. */
-export function stlOf(parts: BuiltPart[]): Uint8Array {
+export function stlOf(parts: Pick<BuiltPart, 'triangles'>[]): Uint8Array {
 	const count = parts.reduce((n, p) => n + p.triangles.length / 9, 0);
 	const out = new Uint8Array(84 + count * 50);
 	const view = new DataView(out.buffer);

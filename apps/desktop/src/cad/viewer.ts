@@ -12,6 +12,18 @@ import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addLights, edgeLines } from '../studio/openscad/viewer-look';
 import type { BuiltPart } from './client';
 import { poseMatrix, type Motion } from './motion';
+import { MARK_COLOR } from './printing';
+
+/** Every corner of a triangle in its mark's colour. */
+function markColors(marks: Uint8Array): Float32Array {
+	const palette = MARK_COLOR.map((hex) => new THREE.Color(hex));
+	const out = new Float32Array(marks.length * 9);
+	marks.forEach((mark, t) => {
+		const { r, g, b } = palette[mark];
+		out.set([r, g, b, r, g, b, r, g, b], t * 9);
+	});
+	return out;
+}
 
 const CREASE = (32 * Math.PI) / 180;
 const PICKED = 0x2a6df4;
@@ -46,6 +58,8 @@ export class CadViewer implements Viewable {
 	private look: Look = 'clay';
 	private gridOn = true;
 	private fitDistance = 100;
+	/** The print check's colours are on. */
+	private printing = false;
 	private listeners: ((percent: number) => void)[] = [];
 
 	constructor(
@@ -112,11 +126,13 @@ export class CadViewer implements Viewable {
 		for (const part of parts) {
 			const geometry = new THREE.BufferGeometry();
 			geometry.setAttribute('position', new THREE.BufferAttribute(part.triangles.slice(), 3));
+			if (part.marks.length) geometry.setAttribute('color', new THREE.BufferAttribute(markColors(part.marks), 3));
 			const smooth = toCreasedNormals(geometry, CREASE);
 			const color = new THREE.Color(part.color ?? '#b9babd');
 			const material = new THREE.MeshStandardMaterial({ color, roughness: part.color === '#20303a' ? 0.15 : 0.55, metalness: 0.05, side: THREE.DoubleSide });
 			const mesh = new THREE.Mesh(smooth, material);
 			mesh.userData.part = part.name;
+			if (part.marks.length) mesh.userData.marked = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, side: THREE.DoubleSide });
 			// Lines on the sharp edges of solids: a black part on a dark scene still reads.
 			if (part.kind === 'solid') {
 				const lines = edgeLines(geometry, color);
@@ -140,7 +156,7 @@ export class CadViewer implements Viewable {
 			}
 			group.add(mesh);
 		}
-		applyLook(this.root, this.look);
+		this.paint();
 		const bounds = new THREE.Box3().setFromObject(this.root);
 		this.placeGrid(bounds);
 		if (fit) this.fit();
@@ -157,11 +173,29 @@ export class CadViewer implements Viewable {
 			group.traverse((o) => {
 				if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) {
 					o.geometry.dispose();
-					(o.material as THREE.Material).dispose();
+					// the part's own material and the print check's, whichever is not on it now too
+					for (const m of new Set([o.material, o.userData.own, o.userData.plain, o.userData.marked])) if (m instanceof THREE.Material && m !== this.root.userData.normals) m.dispose();
 				}
 			});
 		}
 		this.groups.clear();
+	}
+
+	/** The print check's colours on the parts instead of their own. */
+	setPrint(on: boolean) {
+		this.printing = on;
+		this.paint();
+		this.draw();
+	}
+
+	private paint() {
+		this.root.traverse((o) => {
+			if (!(o instanceof THREE.Mesh) || !o.userData.marked) return;
+			o.userData.plain ??= o.userData.own ?? o.material;
+			o.userData.own = this.printing ? o.userData.marked : o.userData.plain;
+		});
+		applyLook(this.root, this.look);
+		if (this.picked) this.tint(this.groups.get(this.picked), PICKED);
 	}
 
 	/** Moving parts at `t` of their travel: 0 as built, 1 at its end. */
@@ -282,7 +316,8 @@ export class CadViewer implements Viewable {
 
 	private tint(group: THREE.Group | null | undefined, color: number) {
 		group?.traverse((o) => {
-			if (o instanceof THREE.Mesh) (o.material as THREE.MeshStandardMaterial).emissive.setHex(color).multiplyScalar(0.35);
+			// the normals look has no glow to tint
+			if (o instanceof THREE.Mesh) (o.material as THREE.MeshStandardMaterial).emissive?.setHex(color).multiplyScalar(0.35);
 		});
 	}
 

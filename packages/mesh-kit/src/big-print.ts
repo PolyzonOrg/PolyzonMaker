@@ -272,16 +272,14 @@ const mul = (a: Mat3, b: Mat3): Mat3 => {
 	return out;
 };
 
+/** A face lying within this of the lowest point, looking straight down, is on the bed. */
+export const ON_BED_MM = 0.3;
+
 /**
- * How a part goes on the bed: of the six sides down (and a quarter turn if
- * it only fits that way), one that fits, with the most flat area on the bed
- * — a cut face is the best foundation — and the least surface overhanging
- * by more than 45°, which would need supports.
+ * Each of the six sides down: the area that would lie flat on the bed and the
+ * area overhanging by more than 45° from the vertical, which needs supports.
  */
-export function printPose(
-	tris: Float32Array,
-	bed: Vec3
-): { turn: Mat3; size: Vec3; fits: boolean; flat: number } {
+export function sides(tris: Float32Array): { dir: Vec3; turn: Mat3; flat: number; overhang: number }[] {
 	const n = tris.length / 9;
 	const normals = new Float32Array(n * 3);
 	const areas = new Float32Array(n);
@@ -304,8 +302,7 @@ export function printPose(
 		normals[t * 3 + 2] = cz / len;
 	}
 	const b = bounds(tris);
-	let best: { turn: Mat3; size: Vec3; fits: boolean; flat: number; score: number } | null = null;
-	for (const { dir, turn } of DOWN) {
+	return DOWN.map(({ dir, turn }) => {
 		const k = dir.findIndex((v) => v !== 0);
 		const reach = dir[k] > 0 ? b.max[k] : -b.min[k];
 		let flat = 0;
@@ -316,10 +313,27 @@ export function printPose(
 			if (down <= Math.SQRT1_2) continue;
 			const o = t * 9;
 			let onBed = down > 0.999;
-			for (let c = 0; c < 9 && onBed; c += 3) onBed = tris[o + c + k] * dir[k] > reach - 0.3;
+			for (let c = 0; c < 9 && onBed; c += 3) onBed = tris[o + c + k] * dir[k] > reach - ON_BED_MM;
 			if (onBed) flat += areas[t];
 			else overhang += areas[t];
 		}
+		return { dir, turn, flat, overhang };
+	});
+}
+
+/**
+ * How a part goes on the bed: of the six sides down (and a quarter turn if
+ * it only fits that way), one that fits, with the most flat area on the bed
+ * — a cut face is the best foundation — and the least surface overhanging
+ * by more than 45°, which would need supports.
+ */
+export function printPose(
+	tris: Float32Array,
+	bed: Vec3
+): { turn: Mat3; size: Vec3; fits: boolean; flat: number } {
+	const b = bounds(tris);
+	let best: { turn: Mat3; size: Vec3; fits: boolean; flat: number; score: number } | null = null;
+	for (const { turn, flat, overhang } of sides(tris)) {
 		let size: Vec3 = [b.size[0], b.size[1], b.size[2]];
 		size = [0, 1, 2].map(
 			(r) =>

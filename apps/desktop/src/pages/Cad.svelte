@@ -8,6 +8,7 @@
 	import { build, CadError, stlOf, warm, type BuiltPart } from '../cad/client';
 	import type { Contact } from '../cad/contacts';
 	import type { Travel } from '../cad/motion';
+	import { MARK, MARK_COLOR, type PrintSummary } from '../cad/printing';
 	import { EXAMPLES } from '../cad/examples';
 	import { handle as onKeys } from '../lib/keys';
 	import { addPart, dropPart, modelsIn, placeOf, setPaint, setParam, setPlace, usesIn } from '../cad/source';
@@ -62,6 +63,9 @@
 	let warnings = $state<string[]>([]);
 	let contacts = $state.raw<Contact[]>([]);
 	let travels = $state.raw<Travel[]>([]);
+	let print = $state.raw<PrintSummary | null>(null);
+	/** The parts in the print check's colours. */
+	let printView = $state(false);
 	/** How far along their travel the moving parts are shown, 0 to 1. */
 	let pose = $state(0);
 	let failure = $state<string | null>(null);
@@ -114,6 +118,8 @@
 			['view.fact.size', `${size.map((v) => num(v, 1)).join(' × ')} ${t('scad.mm')}`]
 		];
 	});
+	/** The marks the parts carry, for the print check's key. */
+	const marked = $derived(new Set(parts.flatMap((p) => [...new Set(p.marks)])));
 	const diagnostics = $derived<ScadDiagnostic[]>(failure && failedLine ? [{ line: failedLine, severity: 'error', message: failure }] : []);
 	const status = $derived(compiling ? 'compiling' : failure ? 'error' : parts.length ? 'ok' : 'idle');
 
@@ -182,6 +188,7 @@
 			warnings = done.warnings;
 			contacts = done.contacts;
 			travels = done.travels;
+			print = done.print;
 			pose = 0;
 			viewer?.show(done.parts, fitNext);
 			fitNext = false;
@@ -230,6 +237,7 @@
 		warnings = [];
 		contacts = [];
 		travels = [];
+		print = null;
 		failure = null;
 		picked = null;
 		hidden = new Set();
@@ -335,7 +343,7 @@
 	}
 
 	openCad({
-		read: () => ({ title, code, program, compiling, error: failure, parts, stl, params, warnings, contacts, travels, elapsed: Math.round(elapsed) }),
+		read: () => ({ title, code, program, compiling, error: failure, parts, stl, params, warnings, contacts, travels, print, elapsed: Math.round(elapsed) }),
 		load: (next) => {
 			if (dirty) void core.saveProgram({ id: program, title: name, code, kind: 'cad' });
 			load(next, false);
@@ -442,6 +450,16 @@
 				{#if parts.length}<span class="chip">{t('cad.lastGood')}</span>{/if}
 			{/if}
 			{#if warnings.length}<button class="chip warn" aria-expanded={notesOpen} onclick={() => (notesOpen = !notesOpen)}>{t('cad.notes', { n: warnings.length })}</button>{/if}
+			{#if printView && print && parts.length}
+				<div class="key" role="group" aria-label={t('cad.print')}>
+					<span class="chip"><i style:background={MARK_COLOR[MARK.bed]}></i>{t('cad.printBed', { n: num(print.bed, 0) })}</span>
+					{#if marked.has(MARK.bridge)}<span class="chip"><i style:background={MARK_COLOR[MARK.bridge]}></i>{t('cad.printShort')}</span>{/if}
+					{#if marked.has(MARK.support)}<span class="chip"><i style:background={MARK_COLOR[MARK.support]}></i>{t('cad.printSupport', { n: Math.max(1, Math.round(print.support * 100)) })}</span>{/if}
+					{#if print.thinnest !== null}<span class="chip"><i style:background={MARK_COLOR[MARK.thin]}></i>{t('cad.printThin', { mm: num(print.thinnest, 1) })}</span>{/if}
+					{#if print.better}<span class="chip">{t('cad.printBetter', { side: print.better.side, n: Math.round(print.better.less * 100) })}</span>{/if}
+					{#if !marked.has(MARK.support) && print.thinnest === null}<span class="chip">{t('cad.printFine')}</span>{/if}
+				</div>
+			{/if}
 			<!-- with nothing built there is no model to cover: the error is open at once -->
 			{#if notesOpen || (failure && !parts.length)}
 				<div class="notes">
@@ -454,6 +472,7 @@
 			{#snippet before()}
 				<button class="tool" data-keys="cad.handleMove" class:on={handle === 'translate'} title={t('cad.move')} aria-label={t('cad.move')} aria-pressed={handle === 'translate'} onclick={() => useHandle('translate')}><Icon name="move" size={16} /></button>
 				<button class="tool" data-keys="cad.handleTurn" class:on={handle === 'rotate'} title={t('cad.turn')} aria-label={t('cad.turn')} aria-pressed={handle === 'rotate'} onclick={() => useHandle('rotate')}><Icon name="rotate" size={16} /></button>
+				<button class="tool" class:on={printView} title={t('cad.print')} aria-label={t('cad.print')} aria-pressed={printView} onclick={() => viewer?.setPrint((printView = !printView))}><Icon name="printer" size={16} /></button>
 				<hr />
 			{/snippet}
 		</ViewControls>
@@ -631,6 +650,22 @@
 
 	.status .note {
 		white-space: pre-wrap;
+	}
+
+	/* the print check's colours, each with what it means */
+	.key {
+		flex-basis: 100%;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+
+	.key i {
+		display: inline-block;
+		width: 10px;
+		height: 10px;
+		margin-right: 6px;
+		border-radius: 50%;
 	}
 
 	/* clear of the view tools down the right, and centred under the model: as wide a margin on the left */
