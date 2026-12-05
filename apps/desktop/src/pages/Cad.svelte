@@ -60,6 +60,8 @@
 	let warnings = $state<string[]>([]);
 	let failure = $state<string | null>(null);
 	let failedLine = $state<number | null>(null);
+	/** The error and the notes stay folded into chips over the model until asked for: they used to cover it. */
+	let notesOpen = $state(false);
 	let compiling = $state(false);
 	let elapsed = $state(0);
 	let picked = $state<string | null>(null);
@@ -424,8 +426,18 @@
 			{:else if size && !failure}
 				<span class="chip">{num(size[0], 1)} × {num(size[1], 1)} × {num(size[2], 1)} {t('scad.mm')}</span>
 			{/if}
-			{#if failure}<p class="note bad selectable" role="alert">{failure}</p>{/if}
-			{#each warnings as warning (warning)}<p class="note warn selectable">{warning}</p>{/each}
+			{#if failure}
+				<span role="alert"><button class="chip bad" aria-expanded={notesOpen} onclick={() => (notesOpen = !notesOpen)}>{failedLine ? t('cad.errorAt', { line: failedLine }) : t('cad.error')}</button></span>
+				{#if parts.length}<span class="chip">{t('cad.lastGood')}</span>{/if}
+			{/if}
+			{#if warnings.length}<button class="chip warn" aria-expanded={notesOpen} onclick={() => (notesOpen = !notesOpen)}>{t('cad.notes', { n: warnings.length })}</button>{/if}
+			<!-- with nothing built there is no model to cover: the error is open at once -->
+			{#if notesOpen || (failure && !parts.length)}
+				<div class="notes">
+					{#if failure}<p class="note bad selectable">{failure}</p>{/if}
+					{#each warnings as warning (warning)}<p class="note warn selectable">{warning}</p>{/each}
+				</div>
+			{/if}
 		</div>
 		<ViewControls {viewer} facts={facts} grid keyed>
 			{#snippet before()}
@@ -588,9 +600,20 @@
 		pointer-events: auto;
 	}
 
-	.status .note {
+	.status button.chip {
+		border: 0;
+		cursor: pointer;
+	}
+
+	.notes {
+		flex-basis: 100%;
+		display: grid;
+		gap: 8px;
 		max-height: 30vh;
 		overflow-y: auto;
+	}
+
+	.status .note {
 		white-space: pre-wrap;
 	}
 
