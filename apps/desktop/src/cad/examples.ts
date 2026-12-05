@@ -19,6 +19,80 @@ return { panel, screen, neck, foot }
 `
 	},
 	{
+		id: 'robot',
+		label: { en: 'Robot', ru: 'Робот' },
+		code: `const body = soft(54, 40, 56, 5).z(30).color('#e9e6df')
+const chest = box(30, 22, 2, 3).on(body, 'front', 0, 4, 1).color('dark')
+const light = ball(2.6).on(chest, 'front', 0, 4, 1.2).row(3, 8, 0, 0).color('green')
+const dial = cyl(4, 2).on(chest, 'front', 0, -5, 0.6).color('orange')
+const neck = cyl(8, 8).on(body).color('steel')
+const head = soft(70, 54, 50, 6).on(neck, 'top', 0, 0, 2).color('#e9e6df')
+const face = box(52, 32, 2, 7).on(head, 'front', 0, 0, 1.2).color('dark')
+const eye = soft(11, 15, 2, 3).on(face, 'front', -12, 4, 1).both('x').color('#4fd1ff')
+const smile = bar([[-9, 0, 0], [-5, -3, 0], [0, -4, 0], [5, -3, 0], [9, 0, 0]], 1.1).on(face, 'front', 0, -7, 0.9).color('#4fd1ff')
+const ear = cyl(8, 6).rot(0, 90, 0).to(head, 'right', 0, 2).both('x').color('orange')
+const antenna = rod([0, 0, 0], [0, 0, 16], 1.1).on(head).color('steel')
+const tip = ball(3.6).mid(antenna.p(0, 0, 1)).color('red')
+const shoulder = ball(8.5).mid(body.p(1, 0, 0.6)).x(3).both('x').color('orange')
+const arm = bar([[33, 0, 72], [42, -6, 58], [43, -14, 44]], 4.8).both('x').color('steel')
+const hand = soft(15, 13, 15, 3).mid(43, -16, 38).both('x').color('orange')
+const hip = box(40, 30, 8, 3).at(0, 0, 25).color('steel')
+const leg = bar([[-12, 0, 27], [-13, 0, 16], [-12, 0, 8]], 5.6).both('x').color('steel')
+const foot = soft(24, 34, 10, 3).at(-12, -3, 0).both('x').color('orange')
+return { body, chest, light, dial, neck, head, face, eye, smile, ear, antenna, tip, shoulder, arm, hand, hip, leg, foot }
+`
+	},
+	{
+		id: 'cat',
+		label: { en: 'Cat', ru: 'Кошка' },
+		code: `const s = sdf
+const ear = (x) => s.capsule([x * 10, -3, 70], [x * 14, -2, 84], [6, 1.2])
+const shape = s.union(5,
+  s.ellipsoid([21, 19, 25], [0, 5, 25]),
+  s.sphere(14, [0, -8, 28]),
+  s.sphere(17, [0, -5, 58]),
+  s.ellipsoid([11, 8, 7], [-8, -14, 53]), s.ellipsoid([11, 8, 7], [8, -14, 53]),
+  s.ellipsoid([7, 5, 4.5], [0, -20, 54]),
+  ear(-1), ear(1),
+  s.capsule([-8, -14, 4], [-8, -11, 30], [5, 4]), s.capsule([8, -14, 4], [8, -11, 30], [5, 4]),
+  s.ellipsoid([6, 8, 4], [-8, -18, 3]), s.ellipsoid([6, 8, 4], [8, -18, 3]),
+  s.ellipsoid([11, 15, 11], [-15, 8, 11]), s.ellipsoid([11, 15, 11], [15, 8, 11]),
+  s.tube([[13, 22, 5, 4.2], [25, 12, 4, 3.6], [27, -5, 4, 3], [20, -17, 5, 2.4]], 2))
+const cat = sdf.mesh(shape, 1).color('#d9a066')
+const eye = ball(3.4).mid(-7, -19.5, 63).both('x').color('dark')
+const nose = soft(5, 3, 3.4, 3).mid(0, -25, 57).color('pink')
+const collar = torus(12.5, 1.8).mid(0, -4, 44).color('red')
+const bell = ball(3.4).mid(0, -18, 41).color('brass')
+return { cat, eye, nose, collar, bell }
+`
+	},
+	{
+		id: 'tower',
+		label: { en: 'Tower', ru: 'Дом' },
+		code: `const floors = 9, H = 9, W = 120, D = 76, base = 12
+const top = base + floors * H
+const podium = box(160, 104, base, 1).color('#cfc9bf')
+const shopGlass = box(150, 1, 8).at(0, -52, 2).color('glass')
+const shopFrame = box(1.2, 1.6, 9).at(-75, -52.2, 1.5).row(11, 15, 0, 0).x(75).color('dark')
+const canopy = box(156, 8, 0.8).at(0, -56, 10).color('dark')
+const core = box(W, D, floors * H).z(base).color('#ecebe7')
+const slab = box(W + 3, D + 3, 1.2).z(base + floors * H / 2).row(floors + 1, 0, 0, H).color('#bdb8ae')
+const win = box(7.5, 0.8, 6).at(-49.5, -D / 2 - 0.2, base + 1.6 + floors * H / 2 - H / 2).row(10, 11, 0, 0).x(49.5).row(floors, 0, 0, H).color('glass')
+const winFront = win.both('y')
+const winSide = box(0.8, 7.5, 6).at(-W / 2 - 0.2, -30, base + 1.6 + floors * H / 2 - H / 2).row(6, 0, 12, 0).y(30).row(floors, 0, 0, H).both('x').color('glass')
+const fin = box(1.2, 2.4, floors * H).at(-55, -D / 2 - 1.2, base).row(11, 11, 0, 0).x(55).color('#8a8f96')
+const balcony = box(18, 7, 1).at(-44, -D / 2 - 3.5, base + H).row(4, 29.3, 0, 0).x(44).row(floors - 1, 0, 0, H).z((floors - 2) * H / 2).color('#bdb8ae')
+const rail = box(18, 0.4, 4).at(-44, -D / 2 - 6.8, base + H + 1).row(4, 29.3, 0, 0).x(44).row(floors - 1, 0, 0, H).z((floors - 2) * H / 2).color('glass')
+const parapet = box(W + 3, D + 3, 3).cut(box(W - 1, D - 1, 4).z(-0.5)).z(top + 0.6).color('#bdb8ae')
+const plant = box(16, 12, 6, 0.6).at(-30, 12, top).row(3, 26, 0, 0).x(26).color('steel')
+const fan = cyl(4, 1.2).at(-30, 12, top + 6).row(3, 26, 0, 0).x(26).color('dark')
+const stair = box(22, 18, 8).at(36, -20, top).color('#ecebe7')
+const mast = rod([36, -20, top + 8], [36, -20, top + 30], 0.6).color('steel')
+const sign = text('POLYZON', 7, 1.4).rot(90, 0, 0).at(0, -57, 10.8).color('orange')
+return { podium, shopGlass, shopFrame, canopy, core, slab, winFront, winSide, fin, balcony, rail, parapet, plant, fan, stair, mast, sign }
+`
+	},
+	{
 		id: 'phone',
 		label: { en: 'Phone', ru: 'Телефон' },
 		code: `const body = box(72, 8, 150, 3).color('navy')
@@ -121,30 +195,52 @@ return { body, wheels, lamp, tail }
 	{
 		id: 'helicopter',
 		label: { en: 'Helicopter', ru: 'Вертолёт' },
-		code: `const hull = loft('y', [[-150, 8, 8, 2, 0, 74], [-125, 76, 84, 2.5, 0, 72], [-60, 104, 120, 3, 0, 76], [40, 96, 112, 3, 0, 84], [110, 40, 50, 2.5, 0, 112], [340, 8, 14, 2, 0, 120]]).color('yellow')
-const skin = hull.patch(box(200, 90, 62).at(0, -105, 88), .8, 'glass')
-const mast = cyl(7, 26).on(hull, 'top', 0, -10, 4).color('dark')
-const main = rotor(4, 200, 16).on(mast).color('dark')
-const fin = wing(66, 44, 26, { sweep: 26, thick: .1 }).rot(0, -90, 0).to(hull, 'back', 0, -6, 12).color('yellow')
-const stab = wing(40, 26, 16, { sweep: 8, thick: .1 }).move(0, 290, 118).both().color('yellow')
-const tailRotor = rotor(2, 34, 7).rot(0, 90, 0).mid(10, 330, 150).color('dark')
-const skid = bar([[62, -120, 20], [62, -100, 6], [62, 90, 6], [62, 106, 14]], 3.4).both().color('dark')
-const strut = rod([62, -50, 6], [30, -50, 40], 2.6).both().color('dark')
-const struts = group(strut, strut.y(100))
-return { skin, mast, main, fin, stab, tailRotor, skid, struts }
+		code: `const hull = loft('y', [[-160, 8, 10, 2, 0, 70], [-140, 70, 80, 2.4, 0, 68], [-80, 106, 118, 3, 0, 72], [40, 104, 116, 3.4, 0, 78], [110, 56, 60, 2.6, 0, 104], [300, 16, 22, 2, 0, 116]]).color('red')
+const glass = hull.patch(box(200, 90, 60).at(0, -120, 84), .8, 'glass')
+const band = glass.patch(box(200, 200, 14).at(0, 0, 40), .7, 'white')
+const doorWin = soft(2, 30, 26, 4).on(hull, 'right', -20, 8, 1).both('x').color('glass')
+const engine = soft(70, 120, 30, 5).on(hull, 'top', 0, 10, 8).color('red')
+const exhaust = pipe(7, 1.2, 16).rot(90, 0, 0).mid(22, 74, 120).both('x').color('steel')
+const mast = cyl(8, 20).on(engine, 'top', 0, -16, 2).color('dark')
+const hub = cyl(14, 8).on(mast).color('steel')
+const blades = rotor(5, 230, 18, { hub: 10, pitch: 8, twist: -8 }).on(hub, 'top', 0, 0, 4).color('dark')
+const shroud = torus(26, 6).rot(0, 90, 0).mid(0, 306, 132).color('red')
+const fenestron = rotor(8, 22, 5).rot(0, 90, 0).mid(0, 306, 132).color('dark')
+const fin = wing(50, 40, 26, { sweep: 22, thick: .1 }).rot(0, -90, 0).mid(0, 310, 176).color('red')
+const stab = wing(36, 22, 14, { sweep: 6, thick: .1 }).move(10, 262, 112).both().color('red')
+const skid = bar([[54, -120, 22], [54, -104, 6], [54, 86, 6], [54, 100, 14]], 3.4).both().color('dark')
+const strut = rod([54, -60, 6], [30, -60, 40], 2.6).both().color('dark')
+const struts = group(strut, strut.y(110))
+const winch = box(10, 30, 8, 2).on(hull, 'top', 44, -30, 2).both('x').color('dark')
+const light = lathe([[0, 0], [9, 0], [10, 6], [7, 12], [0, 12]], true).rot(180, 0, 0).mid(0, -110, 16).color('steel')
+const cross = group(box(26, 8, 1), box(8, 26, 1)).on(hull, 'right', 30, 0, 0.6).both('x').color('white')
+return { band, doorWin, engine, exhaust, mast, hub, blades, shroud, fenestron, fin, stab, skid, struts, winch, light, cross }
 `
 	},
 	{
 		id: 'plane',
 		label: { en: 'Plane', ru: 'Самолёт' },
-		code: `const body = loft('y', [[-300, 6, 8, 2, 0, 62], [-268, 44, 50, 2, 0, 60], [-200, 64, 66, 2, 0, 60], [140, 64, 66, 2, 0, 60], [280, 22, 26, 2, 0, 74], [330, 6, 8, 2, 0, 80]]).color('white')
-const glass = body.patch(box(60, 30, 24).at(0, -262, 66), .5, 'glass')
-const wings = wing(330, 120, 36, { sweep: 110, rise: 34, twist: -2 }).move(26, -60, 46).both().color('white')
-const tailplane = wing(110, 50, 22, { sweep: 44, rise: 8 }).move(6, 270, 78).both().color('white')
-const fin = wing(110, 76, 34, { sweep: 70, thick: .1 }).rot(0, -90, 0).mid(0, 300, 136).color('navy')
-const engine = loft('y', [[-40, 30, 30], [-30, 44, 44], [30, 40, 40], [50, 24, 24]]).mid(130, -26, 16).both().color('steel')
-const window = cyl(2.6, .8).on(body, 'right', 10, 12).row(26, 0, 13).both().color('glass')
-return { glass, wings, tailplane, fin, engine, window }
+		code: `const L = 640
+const body = loft('y', [[-320, 6, 8, 2, 0, 74], [-300, 40, 44, 2, 0, 72], [-262, 64, 70, 2, 0, 70], [-200, 76, 80, 2, 0, 70], [170, 76, 80, 2, 0, 70], [260, 44, 56, 2, 0, 86], [320, 10, 14, 2, 0, 104]]).color('white')
+const belly = body.patch(box(80, 520, 30).at(0, -20, 30), .4, '#c8ccd2')
+const cockpit = belly.patch(box(60, 26, 16).at(0, -290, 80), .5, 'glass')
+const stripe = cockpit.patch(box(90, 440, 4).at(0, -30, 78), .45, 'navy')
+const window = cyl(2.4, .8).rot(0, 90, 0).on(body, 'right', -170, 8).row(40, 0, 9, 0).y(176).both('x').color('dark')
+const door = box(.8, 10, 18, 2).on(body, 'right', -240, 2).both('x').color('#c8ccd2')
+const wings = wing(300, 150, 38, { sweep: 150, rise: 26, twist: -2, thick: .12 }).move(36, -70, 50).both().color('white')
+const winglet = wing(36, 34, 14, { sweep: 26, thick: .1 }).rot(0, -80, 0).mid(334, 74, 92).both().color('navy')
+const pylon = box(8, 46, 16, 2).mid(118, -60, 46).both().color('white')
+const nacelle = lathe([[0, 0], [21, 2], [24, 14], [24, 40], [20, 62], [14, 70], [0, 72]], true).rot(90, 0, 0).mid(118, -78, 30).both().color('#d7dade')
+const intake = pipe(18, 2.4, 4).rot(90, 0, 0).mid(118, -114, 30).both().color('steel')
+const fan = rotor(18, 17, 4, { hub: 6, pitch: 30 }).rot(90, 0, 0).mid(118, -110, 30).both().color('dark')
+const tailplane = wing(120, 64, 26, { sweep: 50, rise: 10, thick: .1 }).move(8, 254, 96).both().color('white')
+const fin = wing(130, 96, 40, { sweep: 90, thick: .1 }).rot(0, -90, 0).mid(0, 280, 168).color('navy')
+const gearLeg = rod([0, 0, 0], [0, 0, 36], 2.6)
+const noseGear = gearLeg.at(0, -240, 10).color('steel')
+const noseWheel = wheel(9, 6, { axis: 'x' }).at(0, -240, 0).color('dark')
+const mainGear = gearLeg.at(46, 10, 10).both().color('steel')
+const mainWheel = wheel(12, 8, { axis: 'x' }).at(46, 4, 0).row(2, 0, 26, 0).both().color('dark')
+return { stripe, window, door, wings, winglet, pylon, nacelle, intake, fan, tailplane, fin, noseGear, noseWheel, mainGear, mainWheel }
 `
 	},
 	{
