@@ -20,7 +20,7 @@ export interface Contact {
 	a: string;
 	b: string;
 	kind: 'overlap' | 'touch' | 'gap';
-	/** mm³ the two share for an overlap, mm between them for a gap. */
+	/** mm³ the first overlapping copies share for an overlap, the smallest mm between them for a gap. */
 	amount: number;
 }
 
@@ -58,6 +58,9 @@ export function contacts(mf: ManifoldToplevel, bodies: Body[], { budgetMs = 3000
 			for (let j = i + 1; j < bodies.length; j++) {
 				const [p, q] = [bodies[i], bodies[j]];
 				if (p.name === q.name || boxGap(p, q) > NEAR_MM) continue;
+				const key = [p.name, q.name].sort().join('\n');
+				// an overlap is the most there is to say of a pair: 64 more keys sunk in a laptop's base add nothing
+				if (found.get(key)?.kind === 'overlap') continue;
 				if (Date.now() > until) return { contacts: [...found.values()], complete: false };
 				const common = solid(i).intersect(solid(j));
 				const shared = common.volume();
@@ -66,10 +69,9 @@ export function contacts(mf: ManifoldToplevel, bodies: Body[], { budgetMs = 3000
 				if (shared <= SHARED_MM3 && gap >= NEAR_MM) continue;
 				const kind = shared > SHARED_MM3 ? 'overlap' : gap <= touchMm ? 'touch' : 'gap';
 				const amount = kind === 'overlap' ? shared : kind === 'gap' ? gap : 0;
-				const key = [p.name, q.name].sort().join('\n');
 				const had = found.get(key);
 				if (!had || rank[kind] > rank[had.kind]) found.set(key, { a: p.name, b: q.name, kind, amount });
-				else if (had.kind === kind) had.amount = kind === 'overlap' ? had.amount + amount : Math.min(had.amount, amount);
+				else if (had.kind === 'gap') had.amount = Math.min(had.amount, amount);
 			}
 		}
 		return { contacts: [...found.values()], complete: true };

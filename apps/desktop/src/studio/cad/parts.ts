@@ -177,25 +177,24 @@ export function wheel(
 	// The dish leaves `spokes` bars standing from the hub to the rim: the judge
 	// called plain dishes «blank cylinders without spokes».
 	const bars = Math.round(spokes);
-	const dish = (side: 1 | -1) => {
-		const deep = depth + 1;
-		let cutter: Replicad.Shape3D = r.makeCylinder(radius * rim, deep, [0, 0, 0], [0, 0, 1]);
-		const bar = Math.max(radius * 0.16, 0.8);
-		for (let k = 0; k < bars; k++) {
-			cutter = cutter.cut(
-				r
-					.makeBox([0, -bar / 2, -1], [radius * rim + 1, bar / 2, deep + 1])
-					.rotate((k * 360) / bars, [0, 0, 0], [0, 0, 1])
-			);
-		}
-		const turned =
-			axis === 'x'
-				? cutter.rotate(90, [0, 0, 0], [0, 1, 0])
-				: axis === 'y'
-					? cutter.rotate(-90, [0, 0, 0], [1, 0, 0])
-					: cutter;
-		return turned.translate(...point(side > 0 ? width / 2 - depth : -width / 2 - 1));
-	};
+	// one cutter for both sides: its booleans were half of a wheel's time
+	const deep = depth + 1;
+	let cutter: Replicad.Shape3D = r.makeCylinder(radius * rim, deep, [0, 0, 0], [0, 0, 1]);
+	const bar = Math.max(radius * 0.16, 0.8);
+	for (let k = 0; k < bars; k++) {
+		cutter = cutter.cut(
+			r
+				.makeBox([0, -bar / 2, -1], [radius * rim + 1, bar / 2, deep + 1])
+				.rotate((k * 360) / bars, [0, 0, 0], [0, 0, 1])
+		);
+	}
+	const turned =
+		axis === 'x'
+			? cutter.rotate(90, [0, 0, 0], [0, 1, 0])
+			: axis === 'y'
+				? cutter.rotate(-90, [0, 0, 0], [1, 0, 0])
+				: cutter;
+	const dish = (side: 1 | -1) => turned.clone().translate(...point(side > 0 ? width / 2 - depth : -width / 2 - 1));
 	const hub = r.makeCylinder(radius * 0.22, width - depth, point(-(width - depth) / 2), dir);
 	return tyre.cut(dish(1)).cut(dish(-1)).fuse(hub);
 }
