@@ -60,7 +60,15 @@ describe('printing', () => {
 		const { warnings, summary, marks } = check(box([30, 30, 3]).add(box([30, 0.5, 15], [0, 15, 3])));
 		expect(summary.thinnest).toBeCloseTo(0.5, 2);
 		expect(marked(marks, MARK.thin)).toBe(true);
-		expect(warnings.some((w) => w.startsWith('For printing: «part0» has walls thinner than 0.8 mm'))).toBe(true);
+		expect(warnings.some((w) => /^For printing: walls thinner than 0.8 mm in «part0» \(\d+ %\) of their surface; thinnest ≈ 0.5 mm in «part0»/.test(w))).toBe(true);
+	});
+
+	it('says thin walls of many parts in one note', () => {
+		const fin = (x: number) => box([0.5, 20, 10], [x, 0, 0]);
+		const { warnings } = check(box([60, 30, 3], [-5, -5, -3]), ...[0, 6, 12, 18, 24, 30, 36].map(fin));
+		const thin = warnings.filter((w) => w.includes('walls thinner'));
+		expect(thin).toHaveLength(1);
+		expect(thin[0]).toMatch(/«part1» \(\d+ %\), «part2».*«part6» \(\d+ %\) and 1 more of their surface/);
 	});
 
 	it('sees a tall post on a small foot', () => {

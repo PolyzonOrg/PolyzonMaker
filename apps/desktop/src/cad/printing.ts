@@ -251,8 +251,7 @@ export function rayDistance(tris: Float32Array, [ox, oy, oz]: V3, [dx, dy, dz]: 
 function walls(parts: PrintPart[], marks: Uint8Array[]): { thinnest: number | null; warnings: string[] } {
 	const total = parts.reduce((n, p) => n + p.triangles.length / 9, 0);
 	const samples = Math.max(16, Math.min(256, Math.floor(WALL_BUDGET / Math.max(total, 1))));
-	const said = new Set<string>();
-	const warnings: string[] = [];
+	const thinParts: { name: string; share: number; least: number; where: V3 }[] = [];
 	let thinnest: number | null = null;
 	parts.forEach(({ name, triangles: tris }, p) => {
 		const count = tris.length / 9;
@@ -289,11 +288,15 @@ function walls(parts: PrintPart[], marks: Uint8Array[]): { thinnest: number | nu
 		}
 		if (!thin) return;
 		thinnest = Math.min(thinnest ?? Infinity, least);
-		if (thin / probed < THIN_SHARE || said.has(name)) return;
-		said.add(name);
-		warnings.push(
-			`For printing: «${name}» has walls thinner than ${mm(MIN_WALL_MM)} mm in about ${Math.round((100 * thin) / probed)} % of its surface (thinnest ≈ ${mm(least)} mm, near X ${mm(where[0])}, Y ${mm(where[1])}, Z ${mm(where[2])}): a 0.4 mm nozzle prints them poorly or not at all. Thicken them, unless they are meant as fine detail.`
-		);
+		if (thin / probed < THIN_SHARE || thinParts.some((t) => t.name === name)) return;
+		thinParts.push({ name, share: thin / probed, least, where });
 	});
-	return { thinnest, warnings };
+	if (!thinParts.length) return { thinnest, warnings: [] };
+	// one note for them all: a model full of fine detail would otherwise bury the notes that matter
+	const worst = thinParts.reduce((a, b) => (b.least < a.least ? b : a));
+	const named = thinParts.slice(0, 6).map((t) => `«${t.name}» (${Math.round(t.share * 100)} %)`).join(', ') + (thinParts.length > 6 ? ` and ${thinParts.length - 6} more` : '');
+	return {
+		thinnest,
+		warnings: [`For printing: walls thinner than ${mm(MIN_WALL_MM)} mm in ${named} of their surface; thinnest ≈ ${mm(worst.least)} mm in «${worst.name}» near X ${mm(worst.where[0])}, Y ${mm(worst.where[1])}, Z ${mm(worst.where[2])}. A 0.4 mm nozzle prints them poorly or not at all: thicken them, unless they are meant as fine detail.`]
+	};
 }

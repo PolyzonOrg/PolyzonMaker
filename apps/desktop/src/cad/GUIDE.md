@@ -29,6 +29,8 @@ gear(teeth, module, h, bore)   spring(r, wire, coils, h)
 .move(x, y, z)  .x(d)  .y(d)  .z(d)
 .on(b, side, u, v, sink)   stands on that side of b with its underside down, turned to face out, u right and v up from the middle of the side as seen from outside. Lands on the real surface of b, curved too. side: top bottom front back left right.
 .to(b, side, u, v, sink)   the same without turning
+  .on turns the part as if its underside were glued to the side: make anything flat that goes on a side lying flat, thin along Z. A face screen: box(48, 28, 2).on(head, 'front'); box(48, 2, 28) would stick out like a tray. A curve drawn in X and Y (a smile, a stripe) comes out on the side the same way, Y going up.
+  u, v count from the middle of that side of the bounding box: on a car with a cabin the front's middle is at the cabin's height, so a grille or a lamp needs v below 0. When a point is easier, use .mid(x, y, z).
 .rot(x, y, z)   about its own middle   .turn(deg, axis, pivot)
 .scale(k | [x, y, z])   .fit({ z: 80 })   .flip('x')
 
