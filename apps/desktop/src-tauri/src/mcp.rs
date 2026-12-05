@@ -467,11 +467,13 @@ fn tools() -> Value {
             "code": { "type": "string" }, "title": { "type": "string" },
             "example": { "type": "string" }, "program": { "type": "string", "description": "A kept program's id" }
         }), &[]),
-        tool("maker_cad_set", "Changes the open program and rebuilds. Send edits, not the whole text, whenever a few words change: each find must be in the program exactly once. Or params by name, or the whole code.", json!({
+        tool("maker_cad_set", "Changes the open program and rebuilds. Send edits, not the whole text, whenever a few words change: each find must be in the program exactly once. Or params by name, or the whole code. Answers with the parts that changed; the rest are counted.", json!({
             "edits": { "type": "array", "items": { "type": "object", "properties": { "find": { "type": "string" }, "put": { "type": "string" } }, "required": ["find", "put"] } },
             "params": { "type": "object" }, "code": { "type": "string" }
         }), &[]),
-        tool("maker_cad_status", "Where the build stands, after an answer that says building.", json!({}), &[]),
+        tool("maker_cad_status", "Where the build stands, after an answer that says building; every part. With part, that one part: size, place, volume, how it meets the others, how it moves.", json!({
+            "part": { "type": "string" }
+        }), &[]),
         tool("maker_cad_view", "Shows the model in one image: up to four sides, each cell cell px wide (default 256). One part alone, or a section to see inside. Look after a build instead of reasoning about it.", json!({
             "views": { "type": "array", "items": { "type": "string", "enum": ["iso", "iso_back", "front", "back", "left", "right", "top", "bottom"] }, "maxItems": 4 },
             "section": { "type": "object", "description": "{\"axis\": \"x\", \"at\": 10}" },
