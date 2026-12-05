@@ -11,6 +11,7 @@ import { applyLook } from '../lib/view-scene';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addLights, edgeLines } from '../studio/openscad/viewer-look';
 import type { BuiltPart } from './client';
+import { poseMatrix, type Motion } from './motion';
 
 const CREASE = (32 * Math.PI) / 180;
 const PICKED = 0x2a6df4;
@@ -128,7 +129,14 @@ export class CadViewer implements Viewable {
 				group.userData.part = part.name;
 				group.visible = !this.hidden.has(part.name);
 				this.groups.set(part.name, group);
-				this.root.add(group);
+				if (part.motion) {
+					// a moving part hangs in a holder that pose() turns or slides, under whatever its handles do
+					const holder = new THREE.Group();
+					holder.matrixAutoUpdate = false;
+					holder.userData.motion = part.motion;
+					holder.add(group);
+					this.root.add(holder);
+				} else this.root.add(group);
 			}
 			group.add(mesh);
 		}
@@ -143,7 +151,9 @@ export class CadViewer implements Viewable {
 
 	private clear() {
 		for (const group of this.groups.values()) {
-			this.root.remove(group);
+			const holder = group.parent;
+			group.removeFromParent();
+			if (holder !== this.root) holder?.removeFromParent();
 			group.traverse((o) => {
 				if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) {
 					o.geometry.dispose();
@@ -152,6 +162,18 @@ export class CadViewer implements Viewable {
 			});
 		}
 		this.groups.clear();
+	}
+
+	/** Moving parts at `t` of their travel: 0 as built, 1 at its end. */
+	pose(t: number) {
+		for (const holder of this.root.children) {
+			const motion = holder.userData.motion as Motion | undefined;
+			if (!motion) continue;
+			const at = t === 0 ? 0 : motion.kind === 'turn' ? motion.from + (motion.to - motion.from) * t : Math.hypot(...motion.by) * t;
+			holder.matrix.fromArray(poseMatrix(motion, at));
+			holder.matrixWorldNeedsUpdate = true;
+		}
+		this.draw();
 	}
 
 	private placeGrid(bounds: THREE.Box3) {

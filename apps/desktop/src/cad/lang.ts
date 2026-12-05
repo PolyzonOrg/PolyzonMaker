@@ -16,6 +16,7 @@ import { loftBody, type Station } from '../studio/cad/body';
 import { rayHit, SHADOWED, type CadApi, type CadPart, type ProgramContext } from '../studio/cad/program';
 import { sdfApi } from '../studio/cad/sculpt';
 import { kit } from './kit';
+import { rotation, type Motion } from './motion';
 
 type R = typeof Replicad;
 export type V3 = [number, number, number];
@@ -29,7 +30,28 @@ export interface Body {
 	color?: string;
 	/** Made of pieces on purpose, like the letters of a word. */
 	loose?: boolean;
+	/** How it moves, said by .turns or .slides: placing it afterwards carries the motion along. */
+	motion?: Motion;
 }
+
+/** How a placing call moves points and directions, so that a motion goes where its part goes. */
+interface Carry {
+	p: (v: V3) => V3;
+	v: (v: V3) => V3;
+	/** A mirror turns a turning the other way round: its axis flips. */
+	mirror?: boolean;
+}
+
+function carried(m: Motion, c: Carry): Motion {
+	if (m.kind === 'slide') return { ...m, by: c.v(m.by) };
+	const axis = c.v(m.axis).map((k) => (c.mirror ? -k : k)) as V3;
+	return { ...m, pivot: c.p(m.pivot), axis };
+}
+
+const plus = (a: V3, b: V3) => a.map((k, i) => k + b[i]) as V3;
+const minus = (a: V3, b: V3) => a.map((k, i) => k - b[i]) as V3;
+/** Mirrored across the plane through `at` square to `axis`. */
+const mirrored = (axis: Axis, at: V3) => (v: V3) => v.map((k, i) => (i === 'xyz'.indexOf(axis) ? 2 * at[i] - k : k)) as V3;
 
 export interface Param {
 	name: string;
@@ -160,8 +182,9 @@ export function language(ctx: LangContext) {
 	class Part {
 		constructor(readonly bodies: Body[]) {}
 
-		private each(change: (s: Shape) => Shape) {
-			return new Part(this.bodies.map((b) => ({ ...b, shape: change(b.shape) })));
+		/** Each body changed; a call that moves the bodies says how in `carry`, and their motions go along. */
+		private each(change: (s: Shape) => Shape, carry?: Carry) {
+			return new Part(this.bodies.map((b) => ({ ...b, shape: change(b.shape), motion: b.motion && carry ? carried(b.motion, carry) : b.motion })));
 		}
 
 		get box() {
@@ -211,7 +234,7 @@ export function language(ctx: LangContext) {
 		}
 
 		move(x = 0, y = 0, z = 0) {
-			return this.each((s) => s.translate(x, y, z) as Shape);
+			return this.each((s) => s.translate(x, y, z) as Shape, { p: (v) => plus(v, [x, y, z]), v: (v) => v });
 		}
 		x(d: number) {
 			return this.move(d, 0, 0);
@@ -243,18 +266,21 @@ export function language(ctx: LangContext) {
 			if (!deg) return this;
 			const dir = typeof axis === 'string' ? AXES[axis] : axis;
 			const at = pivot ?? this.p();
-			return this.each((s) => s.rotate(deg, at, dir) as Shape);
+			const turn = rotation(dir, deg);
+			return this.each((s) => s.rotate(deg, at, dir) as Shape, { p: (v) => plus(at, turn(minus(v, at))), v: turn });
 		}
 		scale(k: number | V3) {
 			const sig = '.scale(k | [x, y, z])';
 			if (Array.isArray(k)) {
 				const [x, y, z] = k.map((v, i) => number(sig, 'xyz'[i], v, 0));
 				const at = this.p();
-				return this.each((s) => api.stretch(s.translate(-at[0], -at[1], -at[2]) as Shape, [x, y, z]).translate(at[0], at[1], at[2]) as Shape);
+				const by = (v: V3) => [v[0] * x, v[1] * y, v[2] * z] as V3;
+				return this.each((s) => api.stretch(s.translate(-at[0], -at[1], -at[2]) as Shape, [x, y, z]).translate(at[0], at[1], at[2]) as Shape, { p: (v) => plus(at, by(minus(v, at))), v: by });
 			}
 			number(sig, 'k', k, 0);
 			const at = this.p();
-			return this.each((s) => s.scale(k, at) as Shape);
+			const by = (v: V3) => v.map((c) => c * k) as V3;
+			return this.each((s) => s.scale(k, at) as Shape, { p: (v) => plus(at, by(minus(v, at))), v: by });
 		}
 		/** Scaled as a whole to a size along one axis: fit({ z: 80 }). */
 		fit(size: Partial<Record<Axis, number>>) {
@@ -265,12 +291,25 @@ export function language(ctx: LangContext) {
 		/** The mirror image, in place. */
 		flip(axis: Axis = 'x') {
 			const at = this.p();
-			return this.each((s) => s.mirror(PLANES[axis] as 'YZ', at) as Shape);
+			return this.each((s) => s.mirror(PLANES[axis] as 'YZ', at) as Shape, { p: mirrored(axis, at), v: mirrored(axis, [0, 0, 0]), mirror: true });
 		}
 		/** This and its mirror image across the plane x = at (or y, z). */
 		both(axis: Axis = 'x', at = 0) {
 			const origin = AXES[axis].map((k) => k * at) as V3;
-			return group(this, this.each((s) => s.mirror(PLANES[axis] as 'YZ', origin) as Shape));
+			return group(this, this.each((s) => s.mirror(PLANES[axis] as 'YZ', origin) as Shape, { p: mirrored(axis, origin), v: mirrored(axis, [0, 0, 0]), mirror: true }));
+		}
+		/** It turns `deg` degrees (or from..to as [a, b]) about `axis` through `pivot`, as a lid on its hinge; the build takes it through the turn. */
+		turns(deg: number | [number, number], axis: Axis | V3 = 'z', pivot?: V3) {
+			const sig = '.turns(deg | [from, to], axis, pivot)';
+			const [from, to] = Array.isArray(deg) ? deg.map((d, i) => number(sig, i ? 'to' : 'from', d)) : [0, number(sig, 'deg', deg)];
+			const motion: Motion = { kind: 'turn', axis: typeof axis === 'string' ? AXES[axis] : axis, pivot: pivot ?? this.p(), from, to };
+			return new Part(this.bodies.map((b) => ({ ...b, motion })));
+		}
+		/** It slides by x, y, z mm, as a drawer; the build takes it along the way. */
+		slides(x = 0, y = 0, z = 0) {
+			const sig = '.slides(x, y, z)';
+			const motion: Motion = { kind: 'slide', by: [number(sig, 'x', x), number(sig, 'y', y), number(sig, 'z', z)] };
+			return new Part(this.bodies.map((b) => ({ ...b, motion })));
 		}
 		/** `n` copies `dx dy dz` apart, centred where this one is. */
 		row(n: number, dx = 0, dy = 0, dz = 0) {
@@ -301,7 +340,7 @@ export function language(ctx: LangContext) {
 		/** Joined into one body, in this one's colour. */
 		add(...others: Part[]) {
 			const all = [...this.bodies, ...others.flatMap((o) => partArg('.add', o).bodies)];
-			return new Part([{ color: this.bodies[0].color, shape: api.union(all.map((b) => b.shape)) as Shape }]);
+			return new Part([{ color: this.bodies[0].color, motion: this.bodies[0].motion, shape: api.union(all.map((b) => b.shape)) as Shape }]);
 		}
 		cut(...tools: Part[]) {
 			const list = tools.flatMap((t) => partArg('.cut', t).bodies);
@@ -690,7 +729,7 @@ export function language(ctx: LangContext) {
 			if (v instanceof Part) {
 				const placed = marked(v, name);
 				const main = placed.bodies[0].color;
-				for (const b of placed.bodies) out.push({ name, shape: b.shape, loose: b.loose, color: b.color === main ? (ctx.marks.paints[name] ?? b.color) : b.color } as CadPart);
+				for (const b of placed.bodies) out.push({ name, shape: b.shape, loose: b.loose, motion: b.motion, color: b.color === main ? (ctx.marks.paints[name] ?? b.color) : b.color } as CadPart);
 			} else if (Array.isArray(v)) v.forEach((item, i) => visit(item, `${name} ${i + 1}`));
 			else if (typeof v === 'object' && 'boundingBox' in v) out.push({ name, shape: v as Shape });
 			else if (typeof v === 'object' && 'shape' in v) out.push(v as CadPart);
