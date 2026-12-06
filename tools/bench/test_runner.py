@@ -23,7 +23,7 @@ class Clock:
 
 def args(**given):
     return Namespace(**{"repo": "repo", "variant": "", "prefetch": False, "image": "in.png", "out": "out.glb", "device": "cuda",
-                        "seed": 7, "vram_cap_gb": 0, "offload": "none", **given})
+                        "seed": 7, "vram_cap_gb": 0, "offload": "none", "parts": 4, **given})
 
 
 def picture(*blocks, size=100):
@@ -218,6 +218,91 @@ def test_a_hub_model_takes_its_config_and_safetensors_and_none_of_its_other_copi
     assert runner.MIXIN == ["config.json", "model.safetensors"]
     for repo in ("facebook/VGGT-1B", "briaai/RMBG-1.4"):
         assert set(runner.PINS[repo][1]) == set(runner.MIXIN), "what it takes is what is pinned"
+
+
+@pytest.fixture
+def crafter(tmp_path, monkeypatch):
+    """PartCrafter's code, torch and the hub as stand-ins that remember how they were called."""
+    import contextlib
+    calls = {}
+    part = lambda area, faces=10: types.SimpleNamespace(area=area, faces=[0] * faces)
+
+    class Pipeline:
+        model_cpu_offload_seq = None
+        vae = types.SimpleNamespace(_decode=lambda **_: None)
+
+        @classmethod
+        def from_pretrained(cls, weights, **options):
+            calls["load"] = (weights, options)
+            return cls()
+
+        def to(self, device):
+            calls["to"] = device
+
+        def __call__(self, **options):
+            calls["run"] = options
+            return types.SimpleNamespace(meshes=[part(1.0), None, part(5.0)])
+
+    rmbg = types.SimpleNamespace(to=lambda device: types.SimpleNamespace(eval=lambda: "rmbg"))
+    torch = types.SimpleNamespace(float16="half", float32="full", zeros=lambda *_, **__: None, no_grad=contextlib.nullcontext,
+                                  Generator=lambda: types.SimpleNamespace(manual_seed=lambda seed: seed),
+                                  cuda=types.SimpleNamespace(empty_cache=lambda: None))
+    modules = {
+        "torch": torch, "trimesh": types.SimpleNamespace(),
+        "huggingface_hub": types.SimpleNamespace(snapshot_download=lambda repo, **_: f"hub/{repo}"),
+        "src.models.briarmbg": types.SimpleNamespace(BriaRMBG=types.SimpleNamespace(from_pretrained=lambda where: rmbg)),
+        "src.pipelines.pipeline_partcrafter": types.SimpleNamespace(PartCrafterPipeline=Pipeline),
+        "src.utils.image_utils": types.SimpleNamespace(prepare_image=lambda path, **options: calls.update(picture=(path, options)) or "picture"),
+    }
+    for name in ("src", "src.models", "src.pipelines", "src.utils"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.delitem(sys.modules, "torch_cluster", raising=False)
+    monkeypatch.setattr(runner, "part_scene", lambda parts: types.SimpleNamespace(export=lambda path: calls.update(parts=parts, exported=path)))
+    monkeypatch.setattr(runner, "fetch", lambda repo, patterns=None, **_: calls.setdefault("fetched", []).append((repo, patterns)))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    return calls
+
+
+def test_partcrafter_makes_the_parts_asked_for_from_one_picture(crafter):
+    runner.partcrafter(args(parts=6, repo="pack/repo"), Clock())
+    assert crafter["load"] == ("hub/wgsxm/PartCrafter", {"torch_dtype": "half"})
+    assert crafter["run"]["image"] == ["picture"] * 6, "the same picture once for each part"
+    assert crafter["run"]["attention_kwargs"] == {"num_parts": 6}
+    assert crafter["picture"][1]["device"] == "cuda"
+    assert [p.area for p, _ in crafter["parts"]] == [5.0, 1.0], "a part that did not decode is left out"
+    assert crafter["exported"] == "out.glb"
+    assert "pack/repo" in sys.path, "its weights name its classes as src.…"
+    assert sys.modules["torch_cluster"].fps is None, "training's sampler, never called in a run, is not needed"
+
+
+def test_partcrafter_on_the_processor_runs_in_full_precision_there(crafter):
+    runner.partcrafter(args(parts=2, device="cpu"), Clock())
+    assert crafter["load"][1] == {"torch_dtype": "full"}
+    assert crafter["picture"][1]["device"] == "cpu"
+
+
+def test_partcrafter_takes_its_whole_repository_and_the_small_background_cutter(crafter):
+    runner.partcrafter(args(prefetch=True), Clock())
+    assert crafter["fetched"] == [("wgsxm/PartCrafter", None), ("briaai/RMBG-1.4", runner.MIXIN)]
+    assert "run" not in crafter
+
+
+def test_parts_come_biggest_first_each_in_the_colour_a_slicer_gives_it():
+    part = lambda area, faces=10: types.SimpleNamespace(area=area, faces=[0] * faces)
+    small, big, empty = part(1.0), part(5.0), part(9.0, faces=0)
+    got = runner.coloured_parts([small, None, big, empty])
+    assert [m for m, _ in got] == [big, small], "the biggest is the base, an empty or undecoded one goes"
+    assert [c for _, c in got] == ["#F2F2F2", "#1F1F1F"], "mesh-kit's PART_COLOURS: white base, black second"
+    with pytest.raises(RuntimeError, match="none of its parts"):
+        runner.coloured_parts([None, empty])
+
+
+def test_a_part_colour_goes_into_the_glb_as_glTF_wants_it_linear():
+    assert runner.linear("#FFFFFF") == [1.0, 1.0, 1.0]
+    assert runner.linear("#000000") == [0.0, 0.0, 0.0]
+    assert runner.linear("#808080")[0] == pytest.approx(0.2159, abs=1e-4), "sRGB 50 % grey is about a fifth of the light"
 
 
 def pinned(tmp_path, monkeypatch, served):

@@ -6,6 +6,7 @@
     python runner.py hunyuan|triposg|triposr --repo DIR --image IN --out OUT.glb [--seed N]
                      [--device cuda|mps|cpu] [--vram-cap-gb N] [--offload none|model|sequential]
     python runner.py hunyuan --variant mini|2|mv|2.1 ...
+    python runner.py partcrafter --parts N ...
     python runner.py photos [--variant pi3|vggt] --repo DIR --image IN --out OUT.glb
     python runner.py cut --repo DIR --image IN --out OUT.png
 
@@ -98,6 +99,19 @@ PINS = {  # made by pins.mjs
         "transformer/diffusion_pytorch_model.safetensors": "sha256:9192b5923f7b605b394192809aa2ceb73bf0f4009674d8e3b999b45bb97d4bf2",
         "vae/config.json": "git:c5d72c0a6aecccd736df57dcecd42212ed35c449",
         "vae/diffusion_pytorch_model.safetensors": "sha256:a2e667c24927a5a35e5f19fcb4c75890e9399aa966b6db8131d7df733a750c8b",
+    }),
+    "wgsxm/PartCrafter": ("69a0ffc1dad5e48e7e5ed91c0609f2b1276eb31f", {
+        ".gitattributes": "git:a6344aac8c09253b3b630fb776ae94478aa0275b",
+        "README.md": "git:26c3956dc98d348210a2a84565c0a2a9db523faa",
+        "feature_extractor_dinov2/preprocessor_config.json": "git:ff5b47c2edcd1d3556d63c01a65d93b58b9efce1",
+        "image_encoder_dinov2/config.json": "git:5e9d5cdca633ae80a48470aab1d781b04c377598",
+        "image_encoder_dinov2/model.safetensors": "sha256:aa0b83921a3339259fb1ef684ce63c9d09b5a45f9998e0789a0ad4cba318b07b",
+        "model_index.json": "git:bbd40a80fce8fdf78c2a5880bd8bc9620bb0884a",
+        "scheduler/scheduler_config.json": "git:1114433d587fdd738bfd703d7163982df468f9b6",
+        "transformer/config.json": "git:5aa569206c601b4895c5b9e37e345fc51a29b895",
+        "transformer/diffusion_pytorch_model.safetensors": "sha256:915aba1d29c626d960305a0d36a6edb7798288a19c6724388b005c2fa53bcbf8",
+        "vae/config.json": "git:4e372be189914d498950c05a3b2192cf372ace03",
+        "vae/diffusion_pytorch_model.safetensors": "sha256:b43b006e5692223877427cdb568c2c1477f52a2d226db4d5eb354b4886c167a4",
     }),
     "briaai/RMBG-1.4": ("2ceba5a5efaec153162aedea169f76caf9b46cf8", {
         "config.json": "git:a587b1fea5d4c20cc7be9ce8790300e414ebed9d",
@@ -389,6 +403,82 @@ def triposg(a, clock):
     clock.mark("export")
 
 
+# mesh-kit's PART_COLOURS (threemf.ts): the colours a part shows in the view and in a slicer
+PART_COLOURS = ["#F2F2F2", "#1F1F1F", "#D93B3B", "#2F6FD6", "#E8B11C", "#3BA55C", "#8E44AD", "#E67E22"]
+
+
+def coloured_parts(meshes):
+    """The parts PartCrafter made, the biggest first as the base, each with its colour. One it could not
+    decode comes as None and is left out, an empty one too; none at all is a failed run."""
+    kept = sorted((m for m in meshes if m is not None and len(m.faces)), key=lambda m: m.area, reverse=True)
+    if not kept:
+        raise RuntimeError("PartCrafter decoded none of its parts")
+    return [(m, PART_COLOURS[i % len(PART_COLOURS)]) for i, m in enumerate(kept)]
+
+
+def linear(colour):
+    """#RRGGBB as glTF's baseColorFactor wants it: linear light, as mesh-kit's writeGlb writes it."""
+    channel = lambda c: c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    return [round(channel(int(colour[k:k + 2], 16) / 255), 6) for k in (1, 3, 5)]
+
+
+def part_scene(parts):
+    """One mesh per part, each with a material of its colour: the app shows the parts in those colours."""
+    import trimesh
+    from trimesh.visual.material import PBRMaterial
+    scene = trimesh.Scene()
+    for i, (mesh, colour) in enumerate(parts, 1):
+        material = PBRMaterial(name=f"part-{i}", baseColorFactor=[*linear(colour), 1.0], metallicFactor=0.0, roughnessFactor=0.6)
+        mesh.visual = trimesh.visual.TextureVisuals(material=material)
+        scene.add_geometry(mesh, node_name=f"part-{i}", geom_name=f"part-{i}")
+    return scene
+
+
+def partcrafter(a, clock):
+    """One picture to an object of --parts separate parts, made together (PartCrafter, built on TripoSG)."""
+    sys.path.insert(0, a.repo)  # its weights' model_index.json names its classes as src.…
+    import numpy as np
+    import torch
+    from huggingface_hub import snapshot_download
+
+    if a.prefetch:
+        fetch("wgsxm/PartCrafter")
+        fetch("briaai/RMBG-1.4", MIXIN)
+        return
+    weights, rmbg_dir = snapshot_download("wgsxm/PartCrafter"), snapshot_download("briaai/RMBG-1.4")  # offline: the pinned
+    # torch_cluster samples points for the encoder, which only training runs: a compiled extension with no
+    # wheels for this torch, imported by the VAE's module all the same
+    sys.modules["torch_cluster"] = types.SimpleNamespace(fps=None)
+    from src.models.briarmbg import BriaRMBG
+    from src.pipelines.pipeline_partcrafter import PartCrafterPipeline
+    from src.utils.image_utils import prepare_image
+
+    if a.device != "cuda":  # TripoSG's decoder, which it keeps, asks for device='cuda' outright (inference_utils.py)
+        zeros = torch.zeros
+        torch.zeros = lambda *s, **k: zeros(*s, **({**k, "device": a.device, "dtype": torch.float32}
+                                                   if k.get("device") == "cuda" else k))
+    # it does not declare its stage order, which diffusers needs to offload one stage at a time
+    PartCrafterPipeline.model_cpu_offload_seq = "image_encoder_dinov2->transformer->vae"
+    gpu = a.device != "cpu"
+    rmbg = BriaRMBG.from_pretrained(rmbg_dir).to(a.device).eval()
+    pipe = PartCrafterPipeline.from_pretrained(weights, torch_dtype=torch.float16 if gpu else torch.float32)
+    place(pipe, a.offload, a.device)
+    if tight(a):  # each part's surface is asked about 50K points at a time, as TripoSG's
+        pipe.vae._decode = functools.partial(pipe.vae._decode, num_chunks=10000)
+    free(torch, a.device)
+    clock.mark("load")
+    with torch.no_grad():
+        img = prepare_image(a.image, bg_color=np.array([1.0, 1.0, 1.0]), rmbg_net=rmbg, device=a.device)
+        clock.mark("background")
+        # its own script's settings: 1024 tokens a part, and the octree let grow as far as a part needs
+        meshes = pipe(image=[img] * a.parts, attention_kwargs={"num_parts": a.parts}, num_tokens=1024,
+                      generator=torch.Generator().manual_seed(a.seed), num_inference_steps=50, guidance_scale=7.0,
+                      max_num_expanded_coords=int(1e9)).meshes
+    clock.mark("generate")
+    part_scene(coloured_parts(meshes)).export(a.out)
+    clock.mark("export")
+
+
 def triposr(a, clock):
     """Deterministic (no sampling), so --seed does not apply. Mirrors upstream run.py."""
     sys.path.insert(0, a.repo)
@@ -579,7 +669,7 @@ def check(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("model", choices=["hunyuan", "triposg", "triposr", "cut", "photos"])
+    ap.add_argument("model", choices=["hunyuan", "triposg", "partcrafter", "triposr", "cut", "photos"])
     ap.add_argument("--variant", default="", help="which weights of the family")
     ap.add_argument("--repo", required=True)
     ap.add_argument("--check", action="store_true", help="only test that torch works on --device")
@@ -590,6 +680,7 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--vram-cap-gb", type=float, default=0)
     ap.add_argument("--offload", choices=["none", "model", "sequential"], default="none")
+    ap.add_argument("--parts", type=int, choices=range(1, 17), default=4, help="PartCrafter: how many parts")
     a = ap.parse_args()
     if os.name != "nt":
         threading.Thread(target=stop_with_parent, daemon=True).start()
@@ -598,7 +689,7 @@ def main():
     if not a.prefetch:
         cap_vram(a.vram_cap_gb)
     clock = Clock()
-    {"hunyuan": hunyuan, "triposg": triposg, "triposr": triposr, "cut": cut, "photos": photos}[a.model](a, clock)
+    {"hunyuan": hunyuan, "triposg": triposg, "partcrafter": partcrafter, "triposr": triposr, "cut": cut, "photos": photos}[a.model](a, clock)
     if a.prefetch:
         return
     import torch

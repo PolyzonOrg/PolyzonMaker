@@ -572,6 +572,7 @@ impl Jobs {
                     if !variant.is_empty() {
                         cmd.args(["--variant", variant]);
                     }
+                    cmd.args(preset_args(model, job));
                     if step != "none" {
                         cmd.args(["--offload", step]);
                     }
@@ -607,8 +608,7 @@ impl Jobs {
                 } else {
                     c.arg(&job.input).arg(output).arg("--models").arg(&w);
                     c.args(["--seed", &job.seed.to_string(), "--box-uv"]);
-                    let preset = model.presets.iter().find(|p| p.id == job.preset).or(model.presets.first());
-                    c.args(preset.map_or(&[][..], |p| &p.args[..]));
+                    c.args(preset_args(model, job));
                     match job.device.as_str() {
                         "cpu" => { c.args(["--backend", "CPU"]); }
                         "vulkan" => { c.args(["--backend", "Vulkan"]); }
@@ -651,8 +651,7 @@ impl Jobs {
         let mut c = packs::plugin_program(&self.store, plugin, adapter, root, &folder, gentle).map_err(|e| ("PACKAGE_INCOMPLETE".to_string(), e))?;
         c.arg("--image").arg(&picture).arg("--out").arg(folder.join(MODEL_FILE));
         c.args(["--device", &job.device, "--seed", &job.seed.to_string()]);
-        let preset = model.presets.iter().find(|p| p.id == job.preset).or(model.presets.first());
-        c.args(preset.map_or(&[][..], |p| &p.args[..]));
+        c.args(preset_args(model, job));
         self.update(app, &job.id, |j| {
             j.state = "running".into();
             j.stage = "load".into();
@@ -1001,6 +1000,11 @@ fn subject_notes(subject: &serde_json::Value) -> (Vec<&'static str>, bool) {
 /// the extra try: the first is a finished result and stays.
 fn second_wins(second: glb::Shape, first: glb::Shape, stopped: bool) -> bool {
     !stopped && second.better_than(first)
+}
+
+/// What the preset a job asked for adds to its engine's command; a model's first preset is its default.
+fn preset_args<'a>(model: &'a Model, job: &Job) -> &'a [String] {
+    model.presets.iter().find(|p| p.id == job.preset).or(model.presets.first()).map_or(&[][..], |p| &p.args[..])
 }
 
 /// Does another seed give another result? Models without sampling give the same again.
@@ -1402,6 +1406,16 @@ mod tests {
         assert!(seeded(&model("hunyuan-2-1")));
         assert!(!seeded(&model("triposr")));
         assert!(!seeded(&model("pi3")));
+    }
+
+    #[test]
+    fn every_engine_hears_the_preset_its_job_asked_for_and_a_job_without_one_the_first() {
+        let model = |id: &str| catalog::model(id).unwrap();
+        let job = |preset: &str| Job { preset: preset.into(), ..Job::default() };
+        assert_eq!(preset_args(&model("partcrafter"), &job("6")), ["--parts", "6"], "a Python engine too");
+        assert_eq!(preset_args(&model("partcrafter"), &job("")), ["--parts", "4"]);
+        assert_eq!(preset_args(&model("trellis2"), &job("1024")), ["--res", "1024"]);
+        assert!(preset_args(&model("triposg"), &job("512")).is_empty(), "a model without presets hears none");
     }
 
     #[test]

@@ -31,6 +31,8 @@ export interface Model {
 	vision?: boolean;
 	/** Works from several photos of one thing. */
 	photos?: boolean;
+	/** Makes the thing as separate parts: its presets are how many, the first the default. */
+	parts?: boolean;
 	quality: number;
 	summary: { en: string; ru: string };
 	publisher: string;
@@ -376,12 +378,12 @@ export const before = (a: number[], b: number[]) => {
  * The one model to offer first: the best one ready within the half hour, one tested on this kind of machine
  * before an untried one, then the quicker; the quickest only when none is ready that soon. Offered first for
  * being quick, TripoSR was rated bad every time (reports 11-14..12-01). A license with holes in it is never the
- * default (TZ §6).
+ * default (TZ §6), nor a model that makes parts: how many is the person's own choice.
  */
 export function recommend(models: Model[], hw: Hardware, bench: Bench | null): Model | null {
 	// a plugin's model is the person's own pick: its quality and times are its author's word
 	const usable = models
-		.filter((m) => m.kind === '3d' && !m.regions_excluded.length && !m.plugin)
+		.filter((m) => m.kind === '3d' && !m.regions_excluded.length && !m.plugin && !m.parts)
 		.map((m) => ({ m, f: fit(m, hw, bench) }))
 		.filter(({ f }) => f.band !== 'no');
 	const rank = ({ m, f }: { m: Model; f: Fit }) => [+soon(f), soon(f) ? m.quality : 0, +(f.target?.status === 'tested'), -(f.seconds?.[0] ?? 0)];
