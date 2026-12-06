@@ -64,3 +64,4 @@ place('part', x, y, z, rx, ry, rz)  paint('part', color)  drop('part')   the win
 
 Build, read the warnings, look with maker_cad_view, change a few words with maker_cad_set edits.
 The answer says how parts meet: `contacts lid–box touch, door–body gap 0.2 mm, pin–hole overlap 12 mm³`. Parts that come apart or move are separate parts; a moving one needs a 0.3–0.5 mm gap, or a print fuses it.
+It says how the model prints standing as built: `print: on the bed 412 mm², needs supports under 18 % of the surface, 90 % less with +z down: turn(180, 'x')`. A 45° slope or a chamfer under an overhang prints without supports, a span under 5 mm bridges, walls under 0.8 mm print badly; maker_cad_view with print shows where.

@@ -474,10 +474,11 @@ fn tools() -> Value {
         tool("maker_cad_status", "Where the build stands, after an answer that says building; every part. With part, that one part: size, place, volume, how it meets the others, how it moves.", json!({
             "part": { "type": "string" }
         }), &[]),
-        tool("maker_cad_view", "Shows the model in one image: up to four sides, each cell cell px wide (default 256). One part alone, or a section to see inside. Look after a build instead of reasoning about it.", json!({
+        tool("maker_cad_view", "Shows the model in one image: up to four sides, each cell cell px wide (default 256). One part alone, or a section to see inside. Look after a build instead of reasoning about it. With print, the faces coloured by what they are to a printer: on the bed, short overhang or bridge, needs supports, wall under 0.8 mm.", json!({
             "views": { "type": "array", "items": { "type": "string", "enum": ["iso", "iso_back", "front", "back", "left", "right", "top", "bottom"] }, "maxItems": 4 },
             "section": { "type": "object", "description": "{\"axis\": \"x\", \"at\": 10}" },
-            "part": { "type": "string" }, "cell": { "type": "integer", "minimum": 128, "maximum": 512 }
+            "part": { "type": "string" }, "cell": { "type": "integer", "minimum": 128, "maximum": 512 },
+            "print": { "type": "boolean" }
         }), &[]),
         tool("maker_cad_finish", "Puts the built model in the library as a job, its program beside it.", json!({}), &[]),
         tool("maker_tool_finish", "Puts the open tool's model in the library as a job. From there maker_prepare_for_print and maker_open_in_slicer work as for any model.", json!({}), &[]),

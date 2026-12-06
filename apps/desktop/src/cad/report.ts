@@ -6,6 +6,7 @@
 import type { BuiltPart } from './client';
 import { contactLine, type Contact } from './contacts';
 import { travelLine, type Travel } from './motion';
+import { printLine, type PrintSummary } from './printing';
 
 export interface CadParam {
 	name: string;
@@ -23,6 +24,7 @@ export interface BuildState {
 	warnings: string[];
 	contacts: Contact[];
 	travels: Travel[];
+	print: PrintSummary | null;
 	elapsed: number;
 }
 
@@ -73,6 +75,7 @@ export function report(state: BuildState, before?: Map<string, string>): string 
 		...parts,
 		...(state.contacts.length ? [contactLine(state.contacts)] : []),
 		...(state.travels.length ? [travelLine(state.travels)] : []),
+		...(state.print ? [printLine(state.print)] : []),
 		...(params ? [`params ${params}`] : []),
 		...state.warnings.map((w) => `! ${w}`)
 	].join('\n');

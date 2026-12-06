@@ -6,6 +6,8 @@ import type { Look } from '../studio/chat/scad-run';
 import { go } from '../lib/state.svelte';
 import { applyEdits } from './source';
 import { partLines, partReport, report, type BuildState } from './report';
+import { stlOf, type BuiltPart } from './client';
+import { MARK_COLOR } from './printing';
 
 export type { CadParam } from './report';
 
@@ -91,11 +93,27 @@ async function set(args: Record<string, unknown>) {
 	return built(d, true);
 }
 
+/** The print check's names for the marks, for the picture's key. */
+const MARK_NAMES = ['fine', 'on the bed', 'short overhang or bridge', 'needs supports', 'wall under 0.8 mm'];
+
+/** The parts' triangles sorted by their print marks: one coloured "part" a mark. */
+function byMark(parts: BuiltPart[]): { name: string; color: string; triangles: Float32Array }[] {
+	return MARK_COLOR.map((color, mark) => {
+		const out: number[] = [];
+		for (const p of parts) p.marks.forEach((m, t) => m === mark && out.push(...p.triangles.subarray(t * 9, t * 9 + 9)));
+		return { name: MARK_NAMES[mark], color, triangles: Float32Array.from(out) };
+	}).filter((p) => p.triangles.length);
+}
+
 async function view(args: Record<string, unknown>) {
 	const { stl, parts } = needed().read();
 	if (!stl) throw new Error('There is no built model to look at.');
 	const cell = Math.min(Math.max(Number(args.cell) || 256, 128), 512);
-	const picture = await pictures(stl, { views: args.views, section: args.section, part: args.part } as Look, cell, parts.map((p) => ({ name: p.name, color: p.color, triangles: p.triangles.length / 9 })));
+	if (args.part && !parts.some((p) => p.name === args.part)) throw new Error(`No part «${args.part}». There are: ${[...new Set(parts.map((p) => p.name))].join(', ')}`);
+	// the print check: the chosen part or all, coloured by what each face is to the printer
+	const shown = args.print ? byMark(parts.filter((p) => !args.part || p.name === args.part)) : parts;
+	const look = { views: args.views, section: args.section, part: args.print ? undefined : args.part } as Look;
+	const picture = await pictures(args.print ? stlOf(shown) : stl, look, cell, shown.map((p) => ({ name: p.name, color: p.color, triangles: p.triangles.length / 9 })));
 	const bytes = new Uint8Array(await picture.arrayBuffer());
 	let text = '';
 	for (let i = 0; i < bytes.length; i += 32_768) text += String.fromCharCode(...bytes.subarray(i, i + 32_768));

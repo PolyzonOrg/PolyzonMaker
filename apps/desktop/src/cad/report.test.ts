@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { BuiltPart } from './client';
 import { partLines, partReport, report, type BuildState } from './report';
 
-const part = (name: string, x: number, size = 10): BuiltPart => ({ name, min: [x, 0, 0], max: [x + size, size, size], volume: size ** 3, kind: 'solid', triangles: new Float32Array() });
-const state = (parts: BuiltPart[], more: Partial<BuildState> = {}): BuildState => ({ compiling: false, error: null, parts, params: [], warnings: [], contacts: [], travels: [], elapsed: 1200, ...more });
+const part = (name: string, x: number, size = 10): BuiltPart => ({ name, min: [x, 0, 0], max: [x + size, size, size], volume: size ** 3, kind: 'solid', triangles: new Float32Array(), marks: new Uint8Array() });
+const state = (parts: BuiltPart[], more: Partial<BuildState> = {}): BuildState => ({ compiling: false, error: null, parts, params: [], warnings: [], contacts: [], travels: [], print: null, elapsed: 1200, ...more });
 const first = [part('base', 0), part('leg', 20), part('leg', 40), part('lid', 60), part('knob', 80)];
 
 describe('the report', () => {
@@ -28,6 +28,12 @@ describe('the report', () => {
 		const s = state(first, { contacts: [{ a: 'base', b: 'lid', kind: 'gap', amount: 0.2 }, { a: 'leg', b: 'knob', kind: 'touch', amount: 0 }], warnings: ['«base» and «lid» are 0.2 mm apart', '«leg» is 2 pieces'] });
 		expect(partReport(s, 'base').split('\n')).toEqual(['base 10×10×10 @5,5,5', 'volume 1000 mm³, exact solid', 'contacts base–lid gap 0.2 mm', '! «base» and «lid» are 0.2 mm apart']);
 		expect(() => partReport(s, 'door')).toThrow('No part «door». There are: base, leg, lid, knob');
+	});
+
+	it('says how it prints in one line', () => {
+		const print = { bed: 412.4, support: 0.18, thinnest: 0.55, better: { side: '+z', turn: "turn(180, 'x')", less: 0.9 } };
+		expect(report(state(first.slice(0, 1), { print })).split('\n')[2]).toBe("print: on the bed 412 mm², needs supports under 18 % of the surface, 90 % less with +z down: turn(180, 'x'), thinnest wall 0.6 mm");
+		expect(report(state(first.slice(0, 1), { print: { bed: 100, support: 0, thinnest: null, better: null } })).split('\n')[2]).toBe('print: on the bed 100 mm², no supports');
 	});
 
 	it('says when there is nothing to tell yet', () => {

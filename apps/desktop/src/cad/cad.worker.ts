@@ -16,6 +16,7 @@ import { contacts, contactWarnings, type Contact } from './contacts';
 import { withLanguage, type Param } from './lang';
 import { mesher } from './meshes';
 import { travels, travelWarnings, type Motion, type Travel } from './motion';
+import { printing, type PrintSummary } from './printing';
 
 export interface CadRequest {
 	code: string;
@@ -39,6 +40,8 @@ export interface BuiltPart {
 	triangles: Float32Array;
 	/** How it moves, when the program said so. */
 	motion?: Motion;
+	/** What each triangle is to the printer (printing.ts MARK). */
+	marks: Uint8Array;
 }
 
 export interface Built {
@@ -49,6 +52,8 @@ export interface Built {
 	contacts: Contact[];
 	/** Each moving part through its travel: what it hits, how near it passes. */
 	travels: Travel[];
+	/** How it prints standing as built. */
+	print: PrintSummary;
 	step: Uint8Array | null;
 }
 
@@ -121,14 +126,17 @@ self.onmessage = async (e: MessageEvent<CadRequest>) => {
 			const [min, max] = p.shape.boundingBox.bounds as BuiltPart['min'][];
 			if (![...min, ...max].every(Number.isFinite)) throw new Error(`part «${p.name}» is empty: a cut took all of it?`);
 			const { triangles, volume } = mesh(p);
-			return { name: p.name, color: p.color, min, max, volume: Math.round(volume), kind: p.shape instanceof replicad.MeshShape ? 'mesh' : 'solid', triangles, motion: motionOf(p) };
+			return { name: p.name, color: p.color, min, max, volume: Math.round(volume), kind: p.shape instanceof replicad.MeshShape ? 'mesh' : 'solid', triangles, motion: motionOf(p), marks: new Uint8Array(0) };
 		});
 		const touching = check(parts, built, warnings, quality);
 		const moves = built.some((p) => p.motion) ? travels(mf, built, { touchMm: 2 * quality.tolerance }) : [];
 		warnings.push(...travelWarnings(moves));
+		const print = printing(built);
+		built.forEach((p, i) => (p.marks = print.marks[i]));
+		warnings.push(...print.warnings);
 		const solids = parts.filter((p) => !(p.shape instanceof replicad.MeshShape));
 		const file = step && solids.length === parts.length ? new Uint8Array(await replicad.exportSTEP(solids.map((p) => ({ shape: p.shape as replicad.Shape3D, name: p.name, ...(p.color ? { color: p.color } : {}) }))).arrayBuffer()) : null;
-		post({ ok: true, parts: built, params, warnings, contacts: touching, travels: moves, step: file }, [...built.map((p) => p.triangles.buffer), ...(file ? [file.buffer] : [])]);
+		post({ ok: true, parts: built, params, warnings, contacts: touching, travels: moves, print: print.summary, step: file }, [...built.flatMap((p) => [p.triangles.buffer, p.marks.buffer]), ...(file ? [file.buffer] : [])]);
 	} catch (error) {
 		post({ ok: false, error: error instanceof Error ? error.message : String(error), line: error instanceof CadProgramError ? error.line : null, params });
 	}
