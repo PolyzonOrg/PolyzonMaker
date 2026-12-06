@@ -363,16 +363,29 @@ export function fit(model: Model, hw: Hardware, bench: Bench | null, preset?: Pr
 	return oldDriver ? { ...blocked, reason: 'driver', need_cuda: Math.min(...cudaTargets.map((t) => needsCuda(model, t))) } : blocked;
 }
 
-/** The one model to offer first. A license with holes in it is never the default (TZ §6). */
+/** Ready while the person waits: half an hour at most. */
+export const soon = (f: Fit) => f.band === 'fast' || f.band === 'wait';
+
+/** Bigger first, column by column. */
+export const before = (a: number[], b: number[]) => {
+	const at = a.findIndex((v, i) => v !== b[i]);
+	return at < 0 ? 0 : b[at] - a[at];
+};
+
+/**
+ * The one model to offer first: the best one ready within the half hour, one tested on this kind of machine
+ * before an untried one, then the quicker; the quickest only when none is ready that soon. Offered first for
+ * being quick, TripoSR was rated bad every time (reports 11-14..12-01). A license with holes in it is never the
+ * default (TZ §6).
+ */
 export function recommend(models: Model[], hw: Hardware, bench: Bench | null): Model | null {
 	// a plugin's model is the person's own pick: its quality and times are its author's word
 	const usable = models
 		.filter((m) => m.kind === '3d' && !m.regions_excluded.length && !m.plugin)
 		.map((m) => ({ m, f: fit(m, hw, bench) }))
 		.filter(({ f }) => f.band !== 'no');
-	const rank = ({ m, f }: { m: Model; f: Fit }) =>
-		(f.band === 'fast' ? 100 : f.band === 'wait' ? 10 : 0) + m.quality - (f.target?.status === 'tested' ? 0 : 0.5);
-	usable.sort((a, b) => rank(b) - rank(a));
+	const rank = ({ m, f }: { m: Model; f: Fit }) => [+soon(f), soon(f) ? m.quality : 0, +(f.target?.status === 'tested'), -(f.seconds?.[0] ?? 0)];
+	usable.sort((a, b) => before(rank(a), rank(b)));
 	return usable[0]?.m ?? null;
 }
 

@@ -1,5 +1,5 @@
 // What the assistant generates with: the best of what is installed that this computer can run.
-import { fit, type Bench, type Fit, type Hardware, type Model } from '../lib/catalog';
+import { before, fit, soon, type Bench, type Fit, type Hardware, type Model } from '../lib/catalog';
 
 export interface Choice {
 	model: Model;
@@ -7,15 +7,6 @@ export interface Choice {
 	preset: string;
 	fit: Fit;
 }
-
-/** Ready while the person waits in the chat: half an hour at most. */
-const soon = (f: Fit) => f.band === 'fast' || f.band === 'wait';
-
-/** Bigger first, column by column. */
-const before = (a: number[], b: number[]) => {
-	const at = a.findIndex((v, i) => v !== b[i]);
-	return at < 0 ? 0 : b[at] - a[at];
-};
 
 /**
  * The 3D model and its detail for one picture: the best model at the most detail that is ready soon; when
