@@ -168,6 +168,21 @@ describe('recommend', () => {
 		expect(recommend([trellis, triposr], rtx, slow('ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11)'))?.id).toBe('trellis');
 	});
 
+	it('offers the best model ready within the half hour, not the quickest one', () => {
+		// reports 11-14..12-01: TripoSR rated good 0 times of 7, TRELLIS.2 8 of 17; an RX 7900 GRE was offered
+		// TripoSR on its processor because TRELLIS.2 on the card took past three minutes
+		const radeon = pc({ gpus: [{ vendor: 'amd', name: 'AMD Radeon RX 7900 GRE', vram_mb: 16000, driver: '', cuda: 0 }] });
+		const measured = { ...bench, gpu_score: 1300, gpu_renderer: 'ANGLE (AMD, AMD Radeon RX 7900 GRE Direct3D11 vs_5_0 ps_5_0, D3D11)' };
+		expect(fit(trellis, radeon, measured).band).toBe('wait');
+		expect(recommend([triposr, trellis], radeon, measured)?.id).toBe('trellis');
+	});
+
+	it('of two as good, offers the one tested on this kind of machine, then the quicker', () => {
+		const untried = model('untried', 4, [target({ device: 'cuda', status: 'experimental', ref_seconds: 40, min_vram_mb: 4000 })]);
+		const slower = model('slower', 4, [target({ device: 'cuda', ref_seconds: 160, min_vram_mb: 4000 })]);
+		expect(recommend([untried, slower, trellis], pc({ gpus: [nvidia(16000)] }), bench)?.id).toBe('trellis');
+	});
+
 	it('never defaults to a model whose license leaves countries out', () => {
 		const hunyuan = model('hunyuan', 9, [target({ device: 'cuda', ref_seconds: 10, min_vram_mb: 3000 })], { regions_excluded: ['EU'] });
 		expect(recommend([hunyuan, triposr], pc({ gpus: [nvidia(16000)] }), bench)?.id).toBe('triposr');
