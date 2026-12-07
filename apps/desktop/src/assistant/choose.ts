@@ -10,12 +10,12 @@ export interface Choice {
 
 /**
  * The 3D model and its detail for one picture: the best model at the most detail that is ready soon; when
- * nothing is, the best that runs at all, at its quickest. A model made for several photos is not for one picture.
- * Null only when no model for one picture is installed.
+ * nothing is, the best that runs at all, at its quickest. A model made for several photos is not for one picture,
+ * and one that makes parts is for when the person asks for parts. Null only when no model for one picture is installed.
  */
 export function bestGenerator(installed: Model[], hw: Hardware, bench: Bench | null): Choice | null {
 	const ways = installed
-		.filter((m) => m.kind === '3d' && !m.photos)
+		.filter((m) => m.kind === '3d' && !m.photos && !m.parts)
 		.flatMap((model) => (model.presets.length ? model.presets : [undefined]).map((p) => ({ model, preset: p?.id ?? '', detail: p?.time_factor ?? 1, fit: fit(model, hw, bench, p) })));
 	// hours either way: the least of them, more detail is the person's call. What the estimate says will not
 	// run comes last but still comes: the person installed it, and the memory ladder may run it after all.

@@ -1,0 +1,119 @@
+# One real run of a Python model as the program installs and runs it, on GitHub's Linux computer and its
+# processor, by hand only (Actions → Engine smoke → Run workflow). The build PC runs no engine: a model new to the
+# catalog runs here before it reaches anyone's graphics card, with its packages, its pinned weights, its code, the
+# background cut before it and the file it writes, read back as the program reads it. On a processor it is slow:
+# it proves the run, not the speed. No secrets, nothing published; the model it made is kept as an artifact.
+name: Engine smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: The catalog's id of a Python model
+        default: partcrafter
+      picture:
+        description: The picture, a path in the model's own code or in this repository
+        default: assets/images/np3_7ba4129133dc46d0818930adb53c0315.png
+      args:
+        description: What its preset adds, as the program passes it
+        default: --parts 3
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    env:
+      MODEL: ${{ inputs.model }}
+      PICTURE: ${{ inputs.picture }}
+      ARGS: ${{ inputs.args }}
+      PACK: ${{ github.workspace }}/../pack
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.19.0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: What the catalog says the model needs
+        run: |
+          node -e '
+            const fs = require("fs");
+            const m = require("./apps/desktop/src-tauri/catalog.json").models.find((m) => m.id === process.env.MODEL);
+            if (!m || m.runtime.type !== "python") throw new Error(`${process.env.MODEL} is no Python model of the catalog`);
+            const r = m.runtime;
+            fs.writeFileSync("requirements.txt", r.packages.join("\n"));
+            fs.appendFileSync(process.env.GITHUB_ENV, [`TORCH=${r.torch}`, `VISION=${r.torchvision}`, `REPO_URL=${r.repo_url}`, `ENGINE=${r.engine}`, `VARIANT=${r.variant ?? ""}`, `CUT=${r.cut ? 1 : ""}`].join("\n") + "\n");
+          '
+          mkdir -p "$PACK" out
+          {
+            echo "HF_HOME=$PACK/hf"
+            echo "U2NET_HOME=$PACK/u2net"
+            echo "TORCH_HOME=$PACK/torch"
+            echo "HF_HUB_DISABLE_TELEMETRY=1"
+            echo "HF_HUB_DISABLE_XET=1"
+            echo "PYTHONUNBUFFERED=1"
+          } >> "$GITHUB_ENV"
+
+      - name: Its Python, torch for the processor and its packages
+        run: |
+          python -m venv "$PACK/env"
+          "$PACK/env/bin/pip" install --quiet "torch==$TORCH" "torchvision==$VISION" --index-url https://download.pytorch.org/whl/cpu
+          "$PACK/env/bin/pip" install --quiet -r requirements.txt
+          "$PACK/env/bin/pip" list --format=freeze > out/packages.txt
+
+      - name: Its code, at the commit the catalog pins
+        run: |
+          curl -fsSL "$REPO_URL" -o "$PACK/repo.zip"
+          unzip -q "$PACK/repo.zip" -d "$PACK/repo"
+          echo "REPO=$(ls -d "$PACK"/repo/*/ | head -1)" >> "$GITHUB_ENV"
+
+      - name: Its weights, each file checked against its pin
+        run: |
+          variant=(); [ -n "$VARIANT" ] && variant=(--variant "$VARIANT")
+          "$PACK/env/bin/python" tools/bench/runner.py "$ENGINE" --repo "$REPO" --prefetch "${variant[@]}"
+          [ -z "$CUT" ] || "$PACK/env/bin/python" tools/bench/runner.py cut --repo "$REPO" --prefetch
+          "$PACK/env/bin/python" tools/bench/runner.py "$ENGINE" --repo "$REPO" --check --device cpu
+
+      - name: The background cut, then the model, offline as the program runs it
+        env:
+          HF_HUB_OFFLINE: '1'
+        run: |
+          picture="$REPO/$PICTURE"; [ -f "$picture" ] || picture="$PICTURE"
+          input="$picture"
+          if [ -n "$CUT" ]; then
+            "$PACK/env/bin/python" tools/bench/runner.py cut --repo "$REPO" --image "$picture" --out out/cut.png
+            input=out/cut.png
+          fi
+          variant=(); [ -n "$VARIANT" ] && variant=(--variant "$VARIANT")
+          # what its preset adds, word by word, as the program passes a preset's arguments
+          read -ra more <<< "$ARGS"
+          /usr/bin/time -v "$PACK/env/bin/python" tools/bench/runner.py "$ENGINE" --repo "$REPO" --image "$input" --out out/model.glb \
+            --device cpu --seed 42 "${variant[@]}" "${more[@]}" 2> >(tee out/time.txt >&2)
+
+      - name: The file, read back as the program reads it
+        run: |
+          (cd packages/mesh-kit && npm ci --no-audit --no-fund && npm run build)
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const { glbMesh, readGlb } = await import("./packages/mesh-kit/dist/index.js");
+            const bytes = new Uint8Array(readFileSync("out/model.glb"));
+            const mesh = glbMesh(bytes);
+            const tris = readGlb(bytes);
+            console.log(JSON.stringify({ parts: mesh.parts, triangles: tris.length / 9, colours: mesh.paints.map((p) => p.color && p.color.map((c) => +c.toFixed(3))) }));
+            if (tris.length < 9 * 1000) throw new Error("too few triangles for a model");
+          '
+          grep -E "Elapsed|Maximum resident" out/time.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ inputs.model }}-smoke
+          path: out/
+          if-no-files-found: ignore

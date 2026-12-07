@@ -422,7 +422,7 @@ fn tools() -> Value {
         tool("maker_generate_model", "Makes a 3D model from a picture: a file on this computer, or a finished picture job.", json!({
             "image_path": { "type": "string", "description": "A PNG, JPEG or WebP file" },
             "picture_job": { "type": "string", "description": "The id of a finished picture job" },
-            "model": { "type": "string" }, "preset": { "type": "string", "description": "512 or 1024 where the model has them" },
+            "model": { "type": "string" }, "preset": { "type": "string", "description": "Where the model has them (maker_list_models): TRELLIS.2's detail, 512 or 1024; PartCrafter's number of parts, 2, 3, 4, 6 or 8, each part in its own colour" },
             "seed": { "type": "integer" }, "title": { "type": "string" }, "thread": { "type": "string" }, "timeout_seconds": { "type": "integer" }
         }), &[]),
         tool("maker_list_jobs", "What has been made, newest first.", json!({ "limit": { "type": "integer" } }), &[]),

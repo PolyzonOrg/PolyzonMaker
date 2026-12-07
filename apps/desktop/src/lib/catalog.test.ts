@@ -183,6 +183,11 @@ describe('recommend', () => {
 		expect(recommend([untried, slower, trellis], pc({ gpus: [nvidia(16000)] }), bench)?.id).toBe('trellis');
 	});
 
+	it('never offers first a model that makes parts: how many is the person’s own choice', () => {
+		const crafter = model('partcrafter', 9, [target({ device: 'cuda', ref_seconds: 10, min_vram_mb: 3000 })], { parts: true });
+		expect(recommend([crafter, triposr], pc({ gpus: [nvidia(16000)] }), bench)?.id).toBe('triposr');
+	});
+
 	it('never defaults to a model whose license leaves countries out', () => {
 		const hunyuan = model('hunyuan', 9, [target({ device: 'cuda', ref_seconds: 10, min_vram_mb: 3000 })], { regions_excluded: ['EU'] });
 		expect(recommend([hunyuan, triposr], pc({ gpus: [nvidia(16000)] }), bench)?.id).toBe('triposr');

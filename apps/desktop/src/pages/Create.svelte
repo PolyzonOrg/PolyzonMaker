@@ -37,6 +37,9 @@
 	const model = $derived(pick3d());
 	const pictureModel = $derived(pickPicture());
 	const presetOf = $derived(model?.presets.find((p) => p.id === preset));
+	/** A model that makes parts offers how many, in order; another offers its detail */
+	const choices = $derived(model?.parts ? [...model.presets].sort((a, b) => +a.id - +b.id) : (model?.presets ?? []));
+	const choiceWord = $derived(model?.parts ? 'create.parts' : 'create.quality');
 	// models differ in the detail they offer
 	$effect(() => {
 		if (model?.presets.length && !presetOf) preset = model.presets[0].id;
@@ -202,10 +205,10 @@
 			<div class="tray">
 				{#if file && model}
 					{#if model.presets.length}
-						<span class="faint">{t('create.quality')}</span>
-						<div class="seg" role="group" aria-label={t('create.quality')}>
-							{#each model.presets as p (p.id)}
-								<button aria-pressed={preset === p.id} onclick={() => (preset = p.id)}>{p.id === '512' ? t('create.q512') : t('create.q1024')}</button>
+						<span class="faint">{t(choiceWord)}</span>
+						<div class="seg" role="group" aria-label={t(choiceWord)}>
+							{#each choices as p (p.id)}
+								<button aria-pressed={preset === p.id} onclick={() => (preset = p.id)}>{model.parts ? p.id : p.id === '512' ? t('create.q512') : t('create.q1024')}</button>
 							{/each}
 						</div>
 					{/if}

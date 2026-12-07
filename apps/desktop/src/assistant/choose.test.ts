@@ -55,6 +55,13 @@ describe('the generator the assistant takes', () => {
 		expect(pick([several])).toBeNull();
 	});
 
+	it('never takes a model that makes parts: parts are the person’s own ask', () => {
+		const parts = [2, 8].map((n) => ({ id: String(n), args: ['--parts', String(n)], time_factor: n / 4, vram_factor: 1 }));
+		const crafter = model('partcrafter', 3, [target({ device: 'cuda', ref_seconds: 100, min_vram_mb: 8000 })], { parts: true, presets: parts });
+		expect(pick([crafter, triposg])).toBe('triposg');
+		expect(pick([crafter])).toBeNull();
+	});
+
 	it('is nothing when nothing is installed', () => {
 		expect(pick([])).toBeNull();
 	});
