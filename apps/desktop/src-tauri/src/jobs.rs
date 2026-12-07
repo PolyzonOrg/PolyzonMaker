@@ -1004,7 +1004,7 @@ fn second_wins(second: glb::Shape, first: glb::Shape, stopped: bool) -> bool {
 
 /// What the preset a job asked for adds to its engine's command; a model's first preset is its default.
 fn preset_args<'a>(model: &'a Model, job: &Job) -> &'a [String] {
-    model.presets.iter().find(|p| p.id == job.preset).or(model.presets.first()).map_or(&[], |p| &p.args)
+    model.presets.iter().find(|p| p.id == job.preset).or(model.presets.first()).map_or(&[][..], |p| &p.args[..])
 }
 
 /// Does another seed give another result? Models without sampling give the same again.
