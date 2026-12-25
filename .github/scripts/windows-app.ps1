@@ -1,5 +1,6 @@
-# The released program on a clean Windows, as a person has it: the installer of the version before, the update it
-# fetches and puts in by itself, a CAD build, a model from a picture on the processor, print files, the uninstaller.
+# The program on a clean Windows, as a person has it: the installer of the version before, the update it fetches and
+# puts in by itself, a CAD build, a model from a picture on the processor, print files, the uninstaller. An installer
+# that is already here as old.exe is taken instead: this code's own, before it is released.
 #   windows-app.ps1 -From 0.3.5 -Model triposr
 param([string]$From, [string]$Model = 'triposr')
 $ErrorActionPreference = 'Stop'
@@ -31,10 +32,10 @@ $latest = (Invoke-RestMethod https://maker.polyzon.org/latest.json).version
 "from $From, the site offers $latest"
 
 Step "install $From" {
-    Invoke-WebRequest "https://maker.polyzon.org/$From/Polyzon-Maker_${From}_x64-setup.exe" -OutFile old.exe
+    if (!(Test-Path old.exe)) { Invoke-WebRequest "https://maker.polyzon.org/$From/Polyzon-Maker_${From}_x64-setup.exe" -OutFile old.exe }
     $p = Start-Process .\old.exe /S -PassThru -Wait
     if ($p.ExitCode) { throw "exit $($p.ExitCode)" }
-    (Get-Item $app).VersionInfo.ProductVersion
+    ($script:version = (Get-Item $app).VersionInfo.ProductVersion)
 }
 # answered "no" to reports: this computer is no user
 New-Item -ItemType Directory -Force "$env:APPDATA\org.polyzon.maker" | Out-Null
@@ -43,11 +44,19 @@ New-Item -ItemType Directory -Force "$env:APPDATA\org.polyzon.maker" | Out-Null
 Step 'start' {
     Start-Process $app
     $s = Until 90 { Ask Get /v1/status }
-    if ($s.version -ne $From) { throw "answers as '$($s.version)'" }
-    $s.version
+    if ($s.version -ne $script:version) { throw "answers as '$($s.version)'" }
+    # larger than what the taskbar leaves of the screen, the window would hide its own settings
+    Start-Sleep 4
+    Add-Type -Namespace Win -Name Rect -MemberDefinition '[DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr h, int[] r);'
+    Add-Type -AssemblyName System.Windows.Forms
+    $r = [int[]]::new(4); [Win.Rect]::GetWindowRect((Get-Process polyzon-maker | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).MainWindowHandle, $r) | Out-Null
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $said = "$($s.version), window $($r -join ' ') in $($area.Left) $($area.Top) $($area.Right) $($area.Bottom)"
+    if ($r[3] -gt $area.Bottom -or $r[2] -gt $area.Right -or $r[0] -lt $area.Left -or $r[1] -lt $area.Top) { throw "the window is over the edge: $said" }
+    $said
 }
 Step "update itself to $latest" {
-    if ($latest -eq $From) { return 'nothing newer' }
+    if ($latest -eq $script:version) { return 'nothing newer' }
     Start-Sleep 60 # it looks 3 s after the start and fetches 14 MB
     # with the tray, closing puts the window away, and a waiting update goes in while it is away
     (Get-Process polyzon-maker | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).CloseMainWindow() | Out-Null
@@ -75,7 +84,7 @@ Step "install $Model" {
 }
 $script:job = $null
 Step 'make a model from a picture' {
-    $j = Ask Post "/v1/jobs?model=$Model&title=Teapot&seed=42" (Get-Item picture.png)
+    $j = Ask Post "/v1/jobs?model=$Model&title=Kitten&seed=42" (Get-Item picture.webp)
     $j = Until 2400 { $j = Ask Get "/v1/jobs/$($j.id)"; if ($j.state -in 'succeeded', 'failed', 'cancelled', 'interrupted') { $j } }
     if ($j.state -ne 'succeeded') { throw "$($j.state) $($j.error) $($j.detail)" }
     $script:job = $j.id
@@ -84,7 +93,7 @@ Step 'make a model from a picture' {
 Step 'print files' {
     Ask Post "/v1/jobs/$script:job/prepare?height=80" | Out-Null # the answer says only that the window began
     $folder = "$env:LOCALAPPDATA\org.polyzon.maker\jobs\$script:job"
-    $files = Until 300 { $f = @(Get-ChildItem $folder print.stl, print.3mf -ErrorAction Stop | Where-Object Length -gt 0); if ($f.Count -eq 2) { $f } }
+    $files = Until 300 { $f = @(Get-Item "$folder\print.stl", "$folder\print.3mf" -ErrorAction Stop | Where-Object Length -gt 0); if ($f.Count -eq 2) { $f } }
     if (!$files) { throw "no print files after 5 minutes: $((Get-ChildItem $folder).Name -join ', ')" }
     ($files | ForEach-Object { "$($_.Name) $([int]($_.Length / 1KB)) KB" }) -join ', '
 }
