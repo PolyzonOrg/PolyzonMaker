@@ -168,6 +168,7 @@
 				</div>
 			{/if}
 			{#if model?.photos}<p class="faint hint">{model.summary[lang.value === 'ru' ? 'ru' : 'en']}</p>{/if}
+			{#if model?.parts && file}<p class="faint hint">{t('create.partsHint')}</p>{/if}
 			<textarea
 				bind:this={field}
 				rows="2"

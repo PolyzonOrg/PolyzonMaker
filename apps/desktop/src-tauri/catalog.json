@@ -220,7 +220,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 83,
 					"min_vram_mb": 4000,
 					"min_ram_mb": 8000,
@@ -431,7 +431,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 83,
 					"min_vram_mb": 4000,
 					"min_ram_mb": 8000,
@@ -594,7 +594,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 67,
 					"min_vram_mb": 8000,
 					"min_ram_mb": 12000,
@@ -740,7 +740,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 64,
 					"min_vram_mb": 8000,
 					"min_ram_mb": 12000,
@@ -881,7 +881,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 120,
 					"min_vram_mb": 10000,
 					"min_ram_mb": 16000,
@@ -1001,7 +1001,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 45,
 					"min_vram_mb": 7000,
 					"min_ram_mb": 12000,
@@ -1053,8 +1053,8 @@
 						"--parts",
 						"2"
 					],
-					"time_factor": 0.6,
-					"vram_factor": 0.9
+					"time_factor": 0.7,
+					"vram_factor": 1
 				},
 				{
 					"id": "3",
@@ -1062,8 +1062,8 @@
 						"--parts",
 						"3"
 					],
-					"time_factor": 0.8,
-					"vram_factor": 0.95
+					"time_factor": 0.75,
+					"vram_factor": 1
 				},
 				{
 					"id": "6",
@@ -1071,8 +1071,8 @@
 						"--parts",
 						"6"
 					],
-					"time_factor": 1.5,
-					"vram_factor": 1.1
+					"time_factor": 1.2,
+					"vram_factor": 1
 				},
 				{
 					"id": "8",
@@ -1080,8 +1080,8 @@
 						"--parts",
 						"8"
 					],
-					"time_factor": 2,
-					"vram_factor": 1.25
+					"time_factor": 1.45,
+					"vram_factor": 1
 				}
 			],
 			"runtime": {
@@ -1151,10 +1151,10 @@
 					"os": "windows",
 					"device": "cuda",
 					"status": "experimental",
-					"ref_seconds": 100,
+					"ref_seconds": 110,
 					"min_vram_mb": 8000,
 					"min_ram_mb": 12000,
-					"disk_gb": 12
+					"disk_gb": 13
 				},
 				{
 					"os": "windows",
@@ -1168,11 +1168,11 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
-					"ref_seconds": 100,
+					"status": "tested",
+					"ref_seconds": 110,
 					"min_vram_mb": 8000,
 					"min_ram_mb": 12000,
-					"disk_gb": 12
+					"disk_gb": 13
 				},
 				{
 					"os": "macos",
@@ -1290,7 +1290,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 19,
 					"min_vram_mb": 3000,
 					"min_ram_mb": 8000,
@@ -2071,7 +2071,7 @@
 				{
 					"os": "linux",
 					"device": "vulkan",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 40,
 					"min_vram_mb": 4000,
 					"min_ram_mb": 12000,
@@ -2208,7 +2208,7 @@
 				{
 					"os": "linux",
 					"device": "vulkan",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 18,
 					"min_vram_mb": 4000,
 					"min_ram_mb": 12000,
