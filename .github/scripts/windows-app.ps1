@@ -52,7 +52,7 @@ Step 'start' {
     $r = [int[]]::new(4); [Win.Rect]::GetWindowRect((Get-Process polyzon-maker | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).MainWindowHandle, $r) | Out-Null
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $said = "$($s.version), window $($r -join ' ') in $($area.Left) $($area.Top) $($area.Right) $($area.Bottom)"
-    if ($r[3] -gt $area.Bottom + 8 -or $r[2] -gt $area.Right + 8) { throw "the window is over the edge: $said" }
+    if ($r[3] -gt $area.Bottom -or $r[2] -gt $area.Right -or $r[0] -lt $area.Left -or $r[1] -lt $area.Top) { throw "the window is over the edge: $said" }
     $said
 }
 Step "update itself to $latest" {
@@ -93,7 +93,7 @@ Step 'make a model from a picture' {
 Step 'print files' {
     Ask Post "/v1/jobs/$script:job/prepare?height=80" | Out-Null # the answer says only that the window began
     $folder = "$env:LOCALAPPDATA\org.polyzon.maker\jobs\$script:job"
-    $files = Until 300 { $f = @(Get-ChildItem $folder print.stl, print.3mf -ErrorAction Stop | Where-Object Length -gt 0); if ($f.Count -eq 2) { $f } }
+    $files = Until 300 { $f = @(Get-Item "$folder\print.stl", "$folder\print.3mf" -ErrorAction Stop | Where-Object Length -gt 0); if ($f.Count -eq 2) { $f } }
     if (!$files) { throw "no print files after 5 minutes: $((Get-ChildItem $folder).Name -join ', ')" }
     ($files | ForEach-Object { "$($_.Name) $([int]($_.Length / 1KB)) KB" }) -join ', '
 }
