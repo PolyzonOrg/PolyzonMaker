@@ -82,10 +82,11 @@ function leastVram(model: Model, device: Device, need: number): number {
 	return Math.min(need, ...steps.map((step) => need * OFFLOAD[step].share));
 }
 
+/** Each kind of install, step by step, with the part of the whole each takes: about what it downloads. */
 const STEPS = {
-	native: ['tool', 'runtime', 'weights'],
-	python: ['tool', 'runtime', 'python', 'torch', 'packages', 'weights', 'check'],
-	plugin: ['tool', 'runtime', 'python', 'torch', 'packages', 'weights', 'fence', 'check']
+	native: { tool: 1, runtime: 4, weights: 95 },
+	python: { tool: 1, runtime: 2, python: 2, torch: 40, packages: 10, weights: 42, check: 3 },
+	plugin: { tool: 1, runtime: 2, python: 2, torch: 40, packages: 10, weights: 41, fence: 1, check: 3 }
 };
 
 /** The catalog's models on this computer, in its order: installed, half there or on their way in. */
@@ -117,10 +118,11 @@ export function formatSpeed(bytesPerSecond: number, lang: string) {
 
 /** Where an install is as a whole: the bar only ever moves forward, across every step. */
 export function installProgress(type: keyof typeof STEPS, stage: string, done: number, total: number) {
-	const steps = STEPS[type];
-	const at = Math.max(steps.indexOf(stage), 0);
+	const steps = Object.entries(STEPS[type]);
+	const at = Math.max(steps.findIndex(([name]) => name === stage), 0);
 	const inside = total > 0 ? Math.min(done / total, 1) : 0;
-	return { step: at + 1, of: steps.length, share: (at + inside) / steps.length };
+	const before = steps.slice(0, at).reduce((sum, [, part]) => sum + part, 0);
+	return { step: at + 1, of: steps.length, share: (before + steps[at][1] * inside) / 100 };
 }
 
 export interface Report {

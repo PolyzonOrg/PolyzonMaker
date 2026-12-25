@@ -249,6 +249,13 @@ describe('installProgress', () => {
 		expect(installProgress('python', 'torch', 1, 2)).toMatchObject({ step: 4, of: 7 });
 	});
 
+	it('goes with the bytes: a model that is nearly all weights is as far as its weights are', () => {
+		// TRELLIS.2 on 2026-12-25: 2.66 of its 6.55 GB were there, and the menu said 75 %
+		expect(installProgress('native', 'weights', 2.66, 6.55).share).toBeCloseTo(0.44, 1);
+		expect(installProgress('native', 'weights', 0, 6.55).share).toBeLessThan(0.1);
+		expect(installProgress('python', 'torch', 0, 5.5).share).toBeLessThan(0.1);
+	});
+
 	it('never passes the end, even when more landed than expected', () => {
 		expect(installProgress('native', 'weights', 200, 100).share).toBe(1);
 		expect(installProgress('python', 'something new', 0, 0).share).toBe(0);
@@ -273,7 +280,7 @@ describe('installsShare', () => {
 			old: { id: 'old', state: 'done', stage: '', done: 0, total: 0 }
 		};
 		// a model's own steps; a Hugging Face file has none in the list and goes as a native one
-		expect(installsShare(packs, [py])).toBeCloseTo((5.5 / 7 + 2 / 3) / 2);
+		expect(installsShare(packs, [py])).toBeCloseTo((0.76 + 0.05) / 2);
 		expect(installsShare({ old: packs.old }, [py])).toBeNull();
 	});
 });
