@@ -450,18 +450,31 @@ def partcrafter(a, clock):
     # wheels for this torch, imported by the VAE's module all the same
     sys.modules["torch_cluster"] = types.SimpleNamespace(fps=None)
     from src.models.briarmbg import BriaRMBG
-    from src.pipelines.pipeline_partcrafter import PartCrafterPipeline
+    from src.pipelines import pipeline_partcrafter as code
     from src.utils.image_utils import prepare_image
+
+    # its pipeline swallows whatever a part's surface fails with and gives None: kept here, so that a card out of
+    # memory is heard by the program, which tries again with less on the card
+    surface, lost = code.hierarchical_extract_geometry, []
+
+    def heard(*given, **named):
+        try:
+            return surface(*given, **named)
+        except Exception as e:
+            lost.append(e)
+            raise
+    code.hierarchical_extract_geometry = heard
 
     if a.device != "cuda":  # TripoSG's decoder, which it keeps, asks for device='cuda' outright (inference_utils.py)
         zeros = torch.zeros
         torch.zeros = lambda *s, **k: zeros(*s, **({**k, "device": a.device, "dtype": torch.float32}
                                                    if k.get("device") == "cuda" else k))
     # it does not declare its stage order, which diffusers needs to offload one stage at a time
-    PartCrafterPipeline.model_cpu_offload_seq = "image_encoder_dinov2->transformer->vae"
-    gpu = a.device != "cpu"
+    code.PartCrafterPipeline.model_cpu_offload_seq = "image_encoder_dinov2->transformer->vae"
+    precision = torch.float32 if a.device == "cpu" else torch.float16
     rmbg = BriaRMBG.from_pretrained(rmbg_dir).to(a.device).eval()
-    pipe = PartCrafterPipeline.from_pretrained(weights, torch_dtype=torch.float16 if gpu else torch.float32)
+    # torch_dtype reaches only what the weights hold; the decoder's table of frequencies is not in them
+    pipe = code.PartCrafterPipeline.from_pretrained(weights, torch_dtype=precision).to(dtype=precision)
     place(pipe, a.offload, a.device)
     if tight(a):  # each part's surface is asked about 50K points at a time, as TripoSG's
         pipe.vae._decode = functools.partial(pipe.vae._decode, num_chunks=10000)
@@ -474,6 +487,10 @@ def partcrafter(a, clock):
         meshes = pipe(image=[img] * a.parts, attention_kwargs={"num_parts": a.parts}, num_tokens=1024,
                       generator=torch.Generator().manual_seed(a.seed), num_inference_steps=50, guidance_scale=7.0,
                       max_num_expanded_coords=int(1e9)).meshes
+    if lost and (len(lost) == a.parts or any("out of memory" in str(e).lower() for e in lost)):
+        raise lost[0]
+    for e in lost:
+        print(f"a part has no surface: {e}", flush=True)
     clock.mark("generate")
     part_scene(coloured_parts(meshes)).export(a.out)
     clock.mark("export")
