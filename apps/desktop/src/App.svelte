@@ -72,11 +72,12 @@
 		// a file field of a tool's took it: it is that tool's, and not a new model for the library
 		if (e.defaultPrevented) return;
 		e.preventDefault();
-		const file = e.dataTransfer?.files[0];
+		const files = [...(e.dataTransfer?.files ?? [])];
+		const file = files[0];
 		if (!file || !app.settings?.onboarded) return;
 		// a 3D model goes into the library, where its page prepares it for print; a picture to «Новая модель»
 		if (isModelFile(file.name)) return void addModel(file);
-		app.dropped = file;
+		app.dropped = files;
 		go('create');
 	}
 

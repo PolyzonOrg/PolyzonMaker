@@ -86,11 +86,16 @@
 		return () => URL.revokeObjectURL(url);
 	});
 
-	// a picture dropped anywhere in the window arrives here
+	/** All of them for a model that works from several photos, the first for the others. */
+	function takeAll(files: File[]) {
+		for (const f of model?.photos ? files : files.slice(0, 1)) take(f);
+	}
+
+	// pictures dropped anywhere in the window arrive here
 	$effect(() => {
-		if (app.dropped) {
-			take(app.dropped);
-			app.dropped = null;
+		if (app.dropped.length) {
+			takeAll(app.dropped);
+			app.dropped = [];
 		}
 	});
 
@@ -123,8 +128,7 @@
 
 <svelte:window
 	onpaste={(e) => {
-		const image = [...(e.clipboardData?.files ?? [])].find((f) => TYPES.includes(f.type));
-		if (image) take(image);
+		takeAll([...(e.clipboardData?.files ?? [])].filter((f) => TYPES.includes(f.type)));
 	}}
 />
 
@@ -182,7 +186,7 @@
 					}
 				}}
 			></textarea>
-			<input bind:this={picker} type="file" accept=".png,.jpg,.jpeg,.webp" multiple={!!model?.photos} hidden onchange={(e) => { for (const f of e.currentTarget.files ?? []) take(f); e.currentTarget.value = ''; }} />
+			<input bind:this={picker} type="file" accept=".png,.jpg,.jpeg,.webp" multiple={!!model?.photos} hidden onchange={(e) => { takeAll([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ''; }} />
 			<div class="controls">
 				<button class="tool" aria-label={t('create.attach')} title={t('create.attach')} onclick={() => picker?.click()}><Icon name="plus" /></button>
 				{#if models3d.length}
