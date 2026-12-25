@@ -229,7 +229,7 @@
 				{
 					"os": "linux",
 					"device": "vulkan",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 150,
 					"min_vram_mb": 4000,
 					"min_ram_mb": 8000,
@@ -1299,7 +1299,7 @@
 				{
 					"os": "linux",
 					"device": "cpu",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 35,
 					"min_vram_mb": 0,
 					"min_ram_mb": 8000,
@@ -1332,8 +1332,8 @@
 			"quality": 0,
 			"photos": true,
 			"summary": {
-				"en": "Several photos from any sides: rebuilds the real shape, in real size.",
-				"ru": "Несколько фото с любых сторон: восстанавливает настоящую форму в настоящем размере."
+				"en": "Photos from all around the thing, three or more: rebuilds the real shape, in real size.",
+				"ru": "Фото предмета со всех сторон, три или больше: восстанавливает настоящую форму в настоящем размере."
 			},
 			"publisher": "Meta and Carnegie Mellon University",
 			"license": "Apache-2.0",
@@ -1500,7 +1500,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 60,
 					"min_vram_mb": 8000,
 					"min_ram_mb": 16000,
@@ -1524,8 +1524,8 @@
 			"quality": 0,
 			"photos": true,
 			"summary": {
-				"en": "Several photos from any sides, no order needed. Weights are for non-commercial use.",
-				"ru": "Несколько фото с любых сторон в любом порядке. Веса только для некоммерческого использования."
+				"en": "Photos from all around the thing, three or more, in any order. Weights are for non-commercial use.",
+				"ru": "Фото предмета со всех сторон, три или больше, в любом порядке. Веса только для некоммерческого использования."
 			},
 			"publisher": "Yifan Wang and others",
 			"license": "CC BY-NC 4.0 weights, no commercial use",
@@ -1688,16 +1688,16 @@
 					"ref_seconds": 60,
 					"min_vram_mb": 8000,
 					"min_ram_mb": 16000,
-					"disk_gb": 16
+					"disk_gb": 13
 				},
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 60,
 					"min_vram_mb": 8000,
 					"min_ram_mb": 16000,
-					"disk_gb": 16
+					"disk_gb": 13
 				},
 				{
 					"os": "macos",
@@ -1717,8 +1717,8 @@
 			"quality": 0,
 			"photos": true,
 			"summary": {
-				"en": "Several photos from any sides: a popular, fast rebuild of the shape. For non-commercial use.",
-				"ru": "Несколько фото с любых сторон: популярная быстрая реконструкция формы. Только для некоммерческого использования."
+				"en": "Photos from all around the thing, three or more: a popular, fast rebuild of the shape. For non-commercial use.",
+				"ru": "Фото предмета со всех сторон, три или больше: популярная быстрая реконструкция формы. Только для некоммерческого использования."
 			},
 			"publisher": "Meta and University of Oxford",
 			"license": "CC BY-NC 4.0, no commercial use",
@@ -1881,16 +1881,16 @@
 					"ref_seconds": 60,
 					"min_vram_mb": 8000,
 					"min_ram_mb": 16000,
-					"disk_gb": 13
+					"disk_gb": 14
 				},
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 60,
 					"min_vram_mb": 8000,
 					"min_ram_mb": 16000,
-					"disk_gb": 13
+					"disk_gb": 14
 				},
 				{
 					"os": "macos",
@@ -2032,7 +2032,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 64,
 					"min_vram_mb": 8000,
 					"min_ram_mb": 12000,
@@ -2448,7 +2448,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 0,
 					"min_vram_mb": 6000,
 					"min_ram_mb": 8000,
