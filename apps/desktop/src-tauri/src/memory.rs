@@ -252,7 +252,9 @@ impl Sampler {
     pub fn sample(&mut self, root: u32) -> Sample {
         self.system.refresh_memory();
         let free_mb = self.system.available_memory() >> 20;
-        let kind = if cfg!(target_os = "windows") { ProcessRefreshKind::nothing().with_memory() } else { ProcessRefreshKind::nothing() };
+        // without_tasks: "nothing" still lists Linux's threads as processes, and each has the memory of the whole
+        let nothing = ProcessRefreshKind::nothing().without_tasks();
+        let kind = if cfg!(target_os = "windows") { nothing.with_memory() } else { nothing };
         self.system.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
         let procs = self.system.processes();
         let parent_of = |pid: Pid| procs.get(&pid).and_then(Process::parent);
@@ -278,6 +280,21 @@ mod tests {
 
     fn swapless(total_mb: u64) -> Budget {
         Budget::of(total_mb, swap_ok(false, total_mb, None))
+    }
+
+    /// Linux lists a program's threads among the processes, each with the memory they all share: TRELLIS.2 held
+    /// 3 GB and was counted at 19, which is over what a computer of 16 GB gives an engine, and it would be stopped.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_counts_once_however_many_threads_it_has() {
+        let held = vec![1u8; 200 << 20];
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let wait = std::sync::Arc::new(std::sync::Mutex::new(wait));
+        let threads: Vec<_> = (0..8).map(|_| wait.clone()).map(|w| std::thread::spawn(move || drop(w.lock().map(|r| r.recv())))).collect();
+        let counted = Sampler::new().sample(std::process::id()).engine_mb;
+        drop(go);
+        threads.into_iter().for_each(|t| t.join().unwrap());
+        assert!((200..800).contains(&counted), "{counted} MB counted, {} held", held.len() >> 20);
     }
 
     #[test]
