@@ -115,6 +115,8 @@ pub fn free_gb(path: &Path) -> Option<u64> {
     best.map(|d| d.available_space() >> 30)
 }
 
+// Linux reads the maker by its number
+#[cfg(any(test, not(target_os = "linux")))]
 fn vendor_of(name: &str) -> &'static str {
     let n = name.to_lowercase();
     if ["nvidia", "geforce", "quadro", "tesla"].iter().any(|k| n.contains(k)) {
@@ -346,6 +348,14 @@ fn profiler_gpus() -> Vec<Gpu> {
         .collect()
 }
 
+/// What `lspci -mm` calls the card in this slot. A computer often has two, the processor's own among them,
+/// so a card is known by its slot and not by being the first.
+#[cfg(any(test, target_os = "linux"))]
+fn card_name(lspci: &str, slot: &str) -> Option<String> {
+    let line = lspci.lines().find(|l| l.split_whitespace().next().is_some_and(|at| slot.ends_with(at)))?;
+    line.split('"').nth(5).map(str::to_string)
+}
+
 #[cfg(target_os = "linux")]
 fn system_gpus() -> Vec<Gpu> {
     let names = quiet("lspci", &["-mm"]).unwrap_or_default();
@@ -366,11 +376,8 @@ fn system_gpus() -> Vec<Gpu> {
                 _ => "other",
             };
             let vram = fs::read_to_string(dev.join("mem_info_vram_total")).ok().and_then(|v| v.trim().parse::<u64>().ok());
-            let name = names
-                .lines()
-                .find(|l| l.contains("VGA") || l.contains("3D controller") || l.contains("Display"))
-                .filter(|l| vendor_of(l) == vendor)
-                .map_or_else(|| vendor.to_uppercase(), |l| l.split('"').nth(5).unwrap_or(l).to_string());
+            let slot = fs::canonicalize(&dev).ok()?.file_name()?.to_string_lossy().to_string();
+            let name = card_name(&names, &slot).unwrap_or_else(|| vendor.to_uppercase());
             Some(Gpu { vendor: vendor.into(), name, vram_mb: vram.unwrap_or(0) >> 20, driver: String::new(), cuda: 0.0 })
         })
         .collect()
@@ -470,6 +477,17 @@ pub fn measure(threads: usize, dir: &Path, step: impl Fn(&str)) -> Measured {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_card_gets_its_own_name_on_linux() {
+        let lspci = "00:1f.3 \"Audio device\" \"Intel Corporation\" \"Cannon Lake\" -r10 \"\" \"\"\n\
+                     03:00.0 \"VGA compatible controller\" \"Advanced Micro Devices, Inc. [AMD/ATI]\" \"Navi 31 [Radeon RX 7900 GRE]\" -rc8 \"Sapphire\" \"Pulse\"\n\
+                     0e:00.0 \"VGA compatible controller\" \"Advanced Micro Devices, Inc. [AMD/ATI]\" \"Raphael\" -rc9 \"ASUS\" \"Raphael\"\n";
+        assert_eq!(card_name(lspci, "0000:03:00.0").as_deref(), Some("Navi 31 [Radeon RX 7900 GRE]"));
+        assert_eq!(card_name(lspci, "0000:0e:00.0").as_deref(), Some("Raphael"));
+        assert_eq!(card_name(lspci, "0000:01:00.0"), None);
+        assert_eq!(card_name("", "0000:03:00.0"), None, "no lspci here");
+    }
 
     #[cfg(target_os = "macos")]
     #[test]
