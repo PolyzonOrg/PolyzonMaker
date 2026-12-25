@@ -19,7 +19,7 @@ use tauri::{
     image::Image,
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, Wry,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, Wry,
 };
 use tauri_plugin_notification::NotificationExt;
 
@@ -33,6 +33,34 @@ pub fn show(app: &AppHandle) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+    }
+}
+
+type Spot = ((i32, i32), (u32, u32));
+
+/// Where a window has to stand, and how large, when it is larger than what the taskbar leaves of its screen; None
+/// when it fits: one the person moved half off the screen stays where they put it.
+fn fitted((at, size): Spot, (area_at, area): Spot) -> Option<Spot> {
+    if size.0 <= area.0 && size.1 <= area.1 {
+        return None;
+    }
+    let size = (size.0.min(area.0), size.1.min(area.1));
+    let along = |at: i32, from: i32, room: u32| at.clamp(from, from + room as i32);
+    Some(((along(at.0, area_at.0, area.0 - size.0), along(at.1, area_at.1, area.1 - size.1)), size))
+}
+
+/// The window opens at 1280 by 820, or as it was left; a laptop at 150 % has 1280 by 672, and the settings lay under
+/// the taskbar. The first start is fitted by preventOverflow (tauri.conf.json), this is for the size it was left at.
+/// A hidden window has neither size nor screen on Linux: there the desktop fits what it shows.
+pub fn fit(window: &WebviewWindow) {
+    if window.is_maximized().unwrap_or(false) {
+        return;
+    }
+    let (Ok(at), Ok(size), Ok(Some(screen))) = (window.outer_position(), window.outer_size(), window.current_monitor()) else { return };
+    let area = screen.work_area();
+    if let Some((at, size)) = fitted(((at.x, at.y), (size.width, size.height)), ((area.position.x, area.position.y), (area.size.width, area.size.height))) {
+        let _ = window.set_size(PhysicalSize::new(size.0, size.1));
+        let _ = window.set_position(PhysicalPosition::new(at.0, at.1));
     }
 }
 
@@ -231,6 +259,17 @@ fn leave(app: &AppHandle) {
 mod tests {
     use super::*;
     use crate::store::Settings;
+
+    #[test]
+    fn a_window_larger_than_what_the_taskbar_leaves_is_fitted_into_it_and_one_that_fits_is_left_alone() {
+        // 1080p at 150 %, in the screen's own pixels: 1920 by 1080 less a taskbar of 72, the window 1280 by 820 at 150 %
+        let screen = ((0, 0), (1920, 1008));
+        assert_eq!(fitted(((39, 39), (1920, 1230)), screen), Some(((0, 0), (1920, 1008))));
+        // a taskbar on the left, on the second screen: only the height is too much, and it stays as far right as it stood
+        assert_eq!(fitted(((2100, 60), (900, 1100)), ((1968, 0), (1872, 1080))), Some(((2100, 0), (900, 1080))));
+        assert_eq!(fitted(((-600, 500), (1280, 820)), screen), None, "half off the screen, where the person put it");
+        assert_eq!(fitted(((0, 0), (1920, 1008)), screen), None);
+    }
 
     #[test]
     fn a_downloaded_update_goes_in_only_while_the_program_waits_in_the_tray_with_nothing_to_do() {

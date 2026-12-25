@@ -746,8 +746,11 @@ fn main() {
             // opened in one place and jumped to the other. Back from an update that went in from the tray, it
             // stays there, as it was.
             let in_tray = tray::came_back(app.state::<Arc<Store>>().data()) && tray::holds(app.handle());
-            if let Some(window) = app.get_webview_window("main").filter(|_| !in_tray) {
-                let _ = window.show();
+            if let Some(window) = app.get_webview_window("main") {
+                tray::fit(&window);
+                if !in_tray {
+                    let _ = window.show();
+                }
             }
             let away = app.handle().clone();
             std::thread::spawn(move || loop {
