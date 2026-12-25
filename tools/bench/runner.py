@@ -592,7 +592,7 @@ def things(pictures, folder):
 
 
 def points_of(view, thing):
-    """A photo's points on the thing: not its very edge nor where the depth jumps, as a pixel there lies between
+    """A photo's points on the thing, and the way from each to its camera: not its very edge nor where the depth jumps, as a pixel there lies between
     the thing and what is behind it. The model's own doubt is no reason to drop one: it doubts what is thin, and
     a teapot lost its handle."""
     from mapanything.utils.geometry import depth_edge
@@ -601,7 +601,8 @@ def points_of(view, thing):
     keep = binary_erosion(thing, iterations=2) & ~depth_edge(of("depth_along_ray").squeeze(-1), rtol=0.03)
     if "mask" in view:
         keep &= of("mask").squeeze(-1) > 0
-    return of("pts3d")[keep]
+    points = of("pts3d")[keep]
+    return points, of("cam_trans") - points
 
 
 def halved(part, kind, full):
@@ -685,17 +686,20 @@ def photos(a, clock):
         thing = things(pictures, folder)
         clock.mark("background")
         found = run(pictures)
-    points = np.concatenate([points_of(view, mask) for view, mask in zip(found, thing)]).astype(np.float64)
-    points = standing(points, np.stack([view["cam_quats"][0].float().cpu().numpy() for view in found]))
+    seen = [points_of(view, mask) for view, mask in zip(found, thing)]
+    turns = np.stack([view["cam_quats"][0].float().cpu().numpy() for view in found])
+    points, outside = (standing(np.concatenate(part).astype(np.float64), turns) for part in zip(*seen))
     del run, found
     free(torch, a.device)
     clock.mark("generate")
     cloud = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(points))
+    # A photo sees the outside, and the normals below keep to the side given here. Told from their neighbours
+    # alone, those of a thin handle came out inside out, and the surface ran off it in a chimney.
+    cloud.normals = o3d.utility.Vector3dVector(outside)
     span = float(np.linalg.norm(cloud.get_max_bound() - cloud.get_min_bound()))
     cloud = cloud.voxel_down_sample(span / 300)
     cloud, _ = cloud.remove_statistical_outlier(nb_neighbors=24, std_ratio=2.0)
     cloud.estimate_normals(o3d.geometry.KDTreeSearchParamHybrid(radius=span / 60, max_nn=40))
-    cloud.orient_normals_consistent_tangent_plane(24)
     # Closed all round, over the side no photo saw too: a print is a body. On one thread, 7 seconds: more of
     # them wait for each other, 4 took 24 seconds and 12 took minutes on a computer busy with something else.
     skin, _ = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(cloud, depth=8, n_threads=1)

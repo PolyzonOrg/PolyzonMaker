@@ -180,15 +180,17 @@ def test_only_points_on_the_thing_are_kept(monkeypatch):
     jumps[5, 5] = True  # the spout in front of the belly
     monkeypatch.setitem(sys.modules, "mapanything.utils.geometry", types.SimpleNamespace(depth_edge=lambda depth, rtol: jumps))
     rows, columns = np.mgrid[:12, :12]
-    view = {"pts3d": np.stack([rows, columns, rows], -1)[None], "depth_along_ray": np.ones((1, 12, 12, 1))}
+    view = {"pts3d": np.stack([rows, columns, rows], -1)[None], "depth_along_ray": np.ones((1, 12, 12, 1)), "cam_trans": np.array([[6, 6, 60]])}
     thing = np.zeros((12, 12), bool)
     thing[2:11, 2:11] = True
-    kept = {(int(r), int(c)) for r, c, _ in runner.points_of({k: v.view(Numbers) for k, v in view.items()}, thing)}
+    points, outside = runner.points_of({k: v.view(Numbers) for k, v in view.items()}, thing)
+    assert np.allclose(points + outside, [6, 6, 60]), "the way to the camera, which saw the outside"
+    kept = {(int(r), int(c)) for r, c, _ in points}
     assert (6, 6) in kept
     assert not kept & {(0, 0), (2, 2), (3, 3)}, "the room and the rim, where a pixel is half of what is behind"
     assert (5, 5) not in kept, "where the depth jumps"
     unseen = {**view, "mask": np.zeros((1, 12, 12, 1))}
-    assert len(runner.points_of({k: v.view(Numbers) for k, v in unseen.items()}, thing)) == 0
+    assert len(runner.points_of({k: v.view(Numbers) for k, v in unseen.items()}, thing)[0]) == 0
 
 
 def turned(degrees, axis):
