@@ -65,7 +65,7 @@ describe('edits', () => {
 	});
 
 	it('refuse what is not there, and what is there twice', () => {
-		expect(() => applyEdits('a', [{ find: 'b', put: 'c' }])).toThrow(/Not in the program/);
+		expect(() => applyEdits('a', [{ find: 'b', put: 'c' }])).toThrow(/Not in the program: b\. .*whole program again/);
 		expect(() => applyEdits('a a', [{ find: 'a', put: 'c' }])).toThrow(/More than once/);
 	});
 });

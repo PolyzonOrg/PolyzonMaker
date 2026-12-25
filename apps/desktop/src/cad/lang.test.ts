@@ -46,6 +46,9 @@ describe('a new shape', () => {
 	it('says what is wrong on the line it was called', async () => {
 		await expect(build('const a = box(10, 20)\nreturn a')).rejects.toThrow(/box\(w, d, h, radius\): h must be a number above 0, got nothing/);
 		await expect(build('const a = box(1, 1, 1)\nconst b = a.on(5)\nreturn b')).rejects.toThrow(/line 2/);
+		// what a small model wrote four times in a row, as the message did not say what was wrong
+		await expect(build('const p = poly([[0, 0], [9, 0], [0, 9]], 2)\nreturn sweep(p, [[0, 0, 0], [0, 50, 0]])')).rejects.toThrow(/list of at least three points, got a part/);
+		await expect(build('return poly([[0, 5], [17, 41]], 20)')).rejects.toThrow(/closed outline, got 2/);
 	});
 });
 
@@ -204,6 +207,10 @@ describe('shaping', () => {
 		expect(parts[0].color).toBe('#c8342c');
 		expect(parts[1].color).toBe('#123456');
 		await expect(build('return box(1, 1, 1).color("nice")')).rejects.toThrow(/no colour/);
+		const shades = await build('return [box(1, 1, 1).color("darkred"), box(1, 1, 1).color("red"), box(1, 1, 1).color("dark"), box(1, 1, 1).color("light gray"), box(1, 1, 1).color("gray")]');
+		const [darkred, red, dark, light, gray] = shades.parts.map((p) => p.color);
+		expect([darkred, light]).toEqual([red, gray]);
+		expect(dark).not.toBe(red);
 	});
 });
 

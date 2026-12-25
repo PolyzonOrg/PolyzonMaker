@@ -66,7 +66,7 @@ export function usesIn(code: string): string[] {
 export function applyEdits(code: string, edits: Array<{ find: string; put: string }>): string {
 	return edits.reduce((text, { find, put }) => {
 		const at = text.indexOf(find);
-		if (at < 0) throw new Error(`Not in the program: ${find.slice(0, 80)}`);
+		if (at < 0) throw new Error(`Not in the program: ${find.slice(0, 80)}. Copy a line as it stands there, or write the whole program again`);
 		if (text.indexOf(find, at + 1) >= 0) throw new Error(`More than once in the program: ${find.slice(0, 80)}`);
 		return text.slice(0, at) + put + text.slice(at + find.length);
 	}, code);
