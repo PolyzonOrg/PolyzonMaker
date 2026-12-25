@@ -76,8 +76,8 @@ export const app = $state({
 	pinned: pins(stored(PINNED_KEY)),
 	/** What is in the start page's box, kept while the person looks at another page */
 	draft: { prompt: '', file: null as File | null },
-	/** A picture dropped on the window, on its way to the start page */
-	dropped: null as File | null,
+	/** Pictures dropped on the window, on their way to the start page */
+	dropped: [] as File[],
 	/** The program itself, for the MCP settings */
 	exe: '',
 	/** The API asked for print files of this job */

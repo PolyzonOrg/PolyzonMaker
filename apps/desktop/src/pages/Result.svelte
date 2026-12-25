@@ -325,7 +325,7 @@
 		if (job.input) {
 			const bytes = await core.readFile(id, job.input);
 			const kind = job.input.endsWith('.png') ? 'png' : job.input.endsWith('.webp') ? 'webp' : 'jpeg';
-			app.dropped = new File([new Uint8Array(bytes)], job.input, { type: `image/${kind}` });
+			app.dropped = [new File([new Uint8Array(bytes)], job.input, { type: `image/${kind}` })];
 		} else {
 			app.draft.prompt = job.title;
 		}
