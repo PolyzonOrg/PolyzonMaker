@@ -431,7 +431,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 83,
 					"min_vram_mb": 4000,
 					"min_ram_mb": 8000,
@@ -594,7 +594,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 67,
 					"min_vram_mb": 8000,
 					"min_ram_mb": 12000,
@@ -740,7 +740,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 64,
 					"min_vram_mb": 8000,
 					"min_ram_mb": 12000,
@@ -881,7 +881,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 120,
 					"min_vram_mb": 10000,
 					"min_ram_mb": 16000,
@@ -1001,7 +1001,7 @@
 				{
 					"os": "linux",
 					"device": "cuda",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 45,
 					"min_vram_mb": 7000,
 					"min_ram_mb": 12000,
@@ -2071,7 +2071,7 @@
 				{
 					"os": "linux",
 					"device": "vulkan",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 40,
 					"min_vram_mb": 4000,
 					"min_ram_mb": 12000,
@@ -2208,7 +2208,7 @@
 				{
 					"os": "linux",
 					"device": "vulkan",
-					"status": "experimental",
+					"status": "tested",
 					"ref_seconds": 18,
 					"min_vram_mb": 4000,
 					"min_ram_mb": 12000,

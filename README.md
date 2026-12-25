@@ -102,7 +102,7 @@ The program downloads model weights from their authors on Hugging Face only when
 
 Beyond the catalog, the Models page searches Hugging Face for other text models.
 
-**What has been tested.** TRELLIS.2, Hunyuan3D-2 mini, TripoSG, TripoSR and both picture models have run on Windows with an NVIDIA card. TRELLIS.2, TripoSG, TripoSR and Hunyuan3D-2 mini also have a processor route on Windows, which is much slower: queue them for the night. Everything else, and every model on macOS and Linux, is marked experimental in the program until it has run there.
+**What has been tested.** TRELLIS.2, Hunyuan3D-2 mini, TripoSG, TripoSR and both picture models have run on Windows with an NVIDIA card. TRELLIS.2, TripoSG, TripoSR and Hunyuan3D-2 mini also have a processor route on Windows, which is much slower: queue them for the night. On Linux with an NVIDIA card, every model that makes an object from one picture has run, and so have both picture models, on Vulkan. Everything else, and every model on macOS, is marked experimental in the program until it has run there.
 
 ## Privacy
 
