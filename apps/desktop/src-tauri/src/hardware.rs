@@ -115,6 +115,8 @@ pub fn free_gb(path: &Path) -> Option<u64> {
     best.map(|d| d.available_space() >> 30)
 }
 
+// Linux reads the maker by its number
+#[cfg(any(test, not(target_os = "linux")))]
 fn vendor_of(name: &str) -> &'static str {
     let n = name.to_lowercase();
     if ["nvidia", "geforce", "quadro", "tesla"].iter().any(|k| n.contains(k)) {
