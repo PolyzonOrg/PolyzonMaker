@@ -50,7 +50,8 @@ fn fitted((at, size): Spot, (area_at, area): Spot) -> Option<Spot> {
 }
 
 /// The window opens at 1280 by 820, or as it was left; a laptop at 150 % has 1280 by 672, and the settings lay under
-/// the taskbar.
+/// the taskbar. The first start is fitted by preventOverflow (tauri.conf.json), this is for the size it was left at.
+/// A hidden window has neither size nor screen on Linux: there the desktop fits what it shows.
 pub fn fit(window: &WebviewWindow) {
     if window.is_maximized().unwrap_or(false) {
         return;
