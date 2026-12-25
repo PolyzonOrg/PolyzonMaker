@@ -45,11 +45,13 @@ jobs:
         run: |
           node -e '
             const fs = require("fs");
-            const m = require("./apps/desktop/src-tauri/catalog.json").models.find((m) => m.id === process.env.MODEL);
+            const { models, tools } = require("./apps/desktop/src-tauri/catalog.json");
+            const m = models.find((m) => m.id === process.env.MODEL);
+            const uv = tools.uv.archives["linux-x86_64"].url.match(/download\/([^/]+)\//)[1];
             if (!m || m.runtime.type !== "python") throw new Error(`${process.env.MODEL} is no Python model of the catalog`);
             const r = m.runtime;
             fs.writeFileSync("requirements.txt", r.packages.join("\n"));
-            fs.appendFileSync(process.env.GITHUB_ENV, [`TORCH=${r.torch}`, `VISION=${r.torchvision}`, `REPO_URL=${r.repo_url}`, `ENGINE=${r.engine}`, `VARIANT=${r.variant ?? ""}`, `CUT=${r.cut ? 1 : ""}`].join("\n") + "\n");
+            fs.appendFileSync(process.env.GITHUB_ENV, [`UV=${uv}`, `TORCH=${r.torch}`, `VISION=${r.torchvision}`, `REPO_URL=${r.repo_url}`, `ENGINE=${r.engine}`, `VARIANT=${r.variant ?? ""}`, `CUT=${r.cut ? 1 : ""}`].join("\n") + "\n");
           '
           mkdir -p "$PACK" out
           {
@@ -63,10 +65,14 @@ jobs:
 
       - name: Its Python, torch for the processor and its packages
         run: |
-          python -m venv "$PACK/env"
-          "$PACK/env/bin/pip" install --quiet "torch==$TORCH" "torchvision==$VISION" --index-url https://download.pytorch.org/whl/cpu
-          "$PACK/env/bin/pip" install --quiet -r requirements.txt
-          "$PACK/env/bin/pip" list --format=freeze > out/packages.txt
+          # uv, at the version the program brings (catalog.json tools): pip builds one of torch's packages from
+          # source on PyTorch's index, which does not hold what that build needs
+          python -m pip install --quiet "uv==$UV"
+          uv venv --python 3.10 "$PACK/env"
+          export VIRTUAL_ENV="$PACK/env"
+          uv pip install "torch==$TORCH" "torchvision==$VISION" --index-url https://download.pytorch.org/whl/cpu
+          uv pip install -r requirements.txt
+          uv pip freeze > out/packages.txt
 
       - name: Its code, at the commit the catalog pins
         run: |
