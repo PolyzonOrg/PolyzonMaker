@@ -84,7 +84,7 @@ Step "install $Model" {
 }
 $script:job = $null
 Step 'make a model from a picture' {
-    $j = Ask Post "/v1/jobs?model=$Model&title=Teapot&seed=42" (Get-Item picture.png)
+    $j = Ask Post "/v1/jobs?model=$Model&title=Kitten&seed=42" (Get-Item picture.webp)
     $j = Until 2400 { $j = Ask Get "/v1/jobs/$($j.id)"; if ($j.state -in 'succeeded', 'failed', 'cancelled', 'interrupted') { $j } }
     if ($j.state -ne 'succeeded') { throw "$($j.state) $($j.error) $($j.detail)" }
     $script:job = $j.id

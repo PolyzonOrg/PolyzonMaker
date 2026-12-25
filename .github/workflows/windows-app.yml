@@ -45,7 +45,7 @@ jobs:
           FROM: ${{ inputs.from }}
           MODEL: ${{ inputs.model }}
         run: |
-          Invoke-WebRequest https://raw.githubusercontent.com/wgsxm/PartCrafter/3d773bf02fad51c7ab31a5615573fec93b287b30/assets/images/np3_7ba4129133dc46d0818930adb53c0315.png -OutFile picture.png
+          Copy-Item apps/desktop/public/examples/kitten.webp picture.webp
           .github/scripts/windows-app.ps1 -From $env:FROM -Model $env:MODEL
 
       - uses: actions/upload-artifact@v4
