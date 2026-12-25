@@ -1,0 +1,40 @@
+# The released program on GitHub's clean Windows, by hand only (Actions → Windows app → Run workflow): the installer
+# of the version before, the update it puts in by itself, a CAD build, a model from a picture on the processor, print
+# files, the uninstaller (.github/scripts/windows-app.ps1). No secrets, nothing published, no reports sent.
+name: Windows app
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: The version to install first, still served by maker.polyzon.org
+        default: 0.3.5
+      model:
+        description: The model to install and run, one with a processor route
+        default: triposr
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The program, start to finish
+        shell: pwsh
+        env:
+          FROM: ${{ inputs.from }}
+          MODEL: ${{ inputs.model }}
+        run: |
+          Invoke-WebRequest https://raw.githubusercontent.com/wgsxm/PartCrafter/3d773bf02fad51c7ab31a5615573fec93b287b30/assets/images/np3_7ba4129133dc46d0818930adb53c0315.png -OutFile picture.png
+          .github/scripts/windows-app.ps1 -From $env:FROM -Model $env:MODEL
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-app
+          retention-days: 7
+          path: shots/
