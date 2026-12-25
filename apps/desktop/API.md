@@ -62,7 +62,7 @@ that choice.
 
 | Call | What it does |
 | --- | --- |
-| `GET /v1/tools?query=` | The tools, all of them or those that match |
+| `GET /v1/tools?query=` | The tools, all of them or those that match; one with `by_hand` is a page a person works in, with no form to fill in from here |
 | `POST /v1/tools/open` | `{"slug": "..."}` opens one |
 | `POST /v1/tools/set` | `{"values": {"Field": 40}}` fills fields and waits for the build; a file field takes `{"job": "<id>"}` |
 | `POST /v1/tools/press` | `{"label": "..."}` presses a button of the form |

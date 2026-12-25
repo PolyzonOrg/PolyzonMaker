@@ -435,7 +435,7 @@ fn tools() -> Value {
         }), &["id"]),
         tool("maker_open_in_window", "Shows a job in Polyzon Maker's window.", id.clone(), &["id"]),
         tool("maker_open_in_slicer", "Opens a prepared model in the slicer installed on this computer.", id, &["id"]),
-        tool("maker_tools_list", "The parametric tools: Gridfinity bins, boxes, drawer inserts, bricks, vases, hooks, signs, Braille signs, gears, threads, and tools that hollow, cut or repair a model. They need no graphics card and answer in seconds. Prefer one when the object has exact sizes.", json!({
+        tool("maker_tools_list", "The parametric tools: Gridfinity bins, boxes, drawer inserts, bricks, vases, hooks, signs, Braille signs, gears, threads, and tools that hollow, cut or repair a model. They need no graphics card and answer in seconds. Prefer one when the object has exact sizes. One marked by_hand is a page for the person alone.", json!({
             "query": { "type": "string", "description": "What to look for, in any words; leave out for all of them" }
         }), &[]),
         tool("maker_tool_open", "Opens a tool in the window and returns its form: every field with its value, limits and choices, and the size of the model built so far.", json!({
