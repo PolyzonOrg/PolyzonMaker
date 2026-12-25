@@ -324,6 +324,47 @@ def test_partcrafter_takes_its_whole_repository_and_the_small_background_cutter(
     assert "run" not in crafter
 
 
+@pytest.mark.parametrize("device, precision", [("cuda", "half"), ("cpu", "full")])
+def test_triposg_runs_in_one_precision_whatever_its_weights_leave_out(tmp_path, monkeypatch, device, precision):
+    # from 0.3.3 to 0.3.6 it was loaded in half by torch_dtype alone: its decoder's table of frequencies is not in
+    # the weights, stayed in full, and TripoSG stopped on every graphics card (reports: RuntimeError again and again)
+    import contextlib
+    calls = {}
+
+    class Pipeline:
+        vae = types.SimpleNamespace(_decode=lambda **_: None)
+
+        @classmethod
+        def from_pretrained(cls, weights, **options):
+            calls["load"] = (weights, options)
+            return cls()
+
+        def to(self, device=None, dtype=None):
+            calls["to" if device else "all_in"] = device or dtype
+            return self
+
+        def __call__(self, **options):
+            return types.SimpleNamespace(samples=[(np.zeros((3, 3)), np.array([[0, 1, 2]]))])
+
+    rmbg = types.SimpleNamespace(to=lambda device: types.SimpleNamespace(eval=lambda: "rmbg"))
+    torch = types.SimpleNamespace(float16="half", float32="full", zeros=lambda *_, **__: None, no_grad=contextlib.nullcontext, Tensor=type("Tensor", (), {}),
+                                  Generator=lambda: types.SimpleNamespace(manual_seed=lambda seed: seed), cuda=types.SimpleNamespace(empty_cache=lambda: None))
+    for name, module in {
+        "torch": torch, "trimesh": types.SimpleNamespace(Trimesh=lambda *_: types.SimpleNamespace(export=lambda path: calls.update(exported=path))),
+        "huggingface_hub": types.SimpleNamespace(snapshot_download=lambda repo, **_: f"hub/{repo}"),
+        "briarmbg": types.SimpleNamespace(BriaRMBG=types.SimpleNamespace(from_pretrained=lambda where: rmbg)),
+        "image_process": types.SimpleNamespace(prepare_image=lambda *_, **__: "picture"),
+        "triposg": types.ModuleType("triposg"), "triposg.pipelines": types.ModuleType("triposg.pipelines"),
+        "triposg.pipelines.pipeline_triposg": types.SimpleNamespace(TripoSGPipeline=Pipeline),
+    }.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    runner.triposg(args(device=device), Clock())
+    assert calls["load"] == ("hub/VAST-AI/TripoSG", {"torch_dtype": precision})
+    assert calls["all_in"] == precision
+    assert calls["exported"] == "out.glb"
+
+
 def test_parts_come_biggest_first_each_in_the_colour_a_slicer_gives_it():
     part = lambda area, faces=10: types.SimpleNamespace(area=area, faces=[0] * faces)
     small, big, empty = part(1.0), part(5.0), part(9.0, faces=0)
