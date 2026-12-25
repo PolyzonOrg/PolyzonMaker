@@ -237,8 +237,8 @@ fn checked(store: &Store, mut pack: Installed) -> Installed {
 /// Whether a model can start. Its record says it was installed once, not that its files are still there.
 fn whole(store: &Store, root: &Path, pack: &Installed) -> bool {
     match catalog::model(&pack.id).map(|m| m.runtime) {
-        Some(Runtime::Python { weights_bytes, .. }) => {
-            python_in(&root.join("env")).exists() && repo_root(&root.join("repo")).is_some() && (weights_bytes == 0 || has_weights(root)) && mend_env(store, root)
+        Some(Runtime::Python { weights_bytes, packages, .. }) => {
+            python_in(&root.join("env")).exists() && same_packages(root, &packages) && repo_root(&root.join("repo")).is_some() && (weights_bytes == 0 || root.join(".step-weights").exists() && has_weights(root)) && mend_env(store, root)
         }
         Some(Runtime::Native { exe, weights, .. }) => find_exe(&root.join("bin"), &exe).is_some() && weights.iter().all(|w| root.join("weights").join(&w.name).exists()),
         Some(Runtime::Plugin { code, weights, .. }) => {
@@ -248,6 +248,12 @@ fn whole(store: &Store, root: &Path, pack: &Installed) -> bool {
         }
         None => root.join("weights").join(&pack.file).exists(),
     }
+}
+
+/// Whether the environment holds the packages this version names: a list that kept a model from starting is
+/// put right in a later version, and a model installed before that needs it too.
+fn same_packages(root: &Path, packages: &[String]) -> bool {
+    root.join(".step-packages").exists() && fs::read_to_string(root.join("requirements.txt")).is_ok_and(|had| had == packages.join("\n"))
 }
 
 fn has_weights(root: &Path) -> bool {
@@ -543,7 +549,11 @@ impl Install<'_> {
                 let _ = fs::remove_file(root.join(format!(".step-{step}")));
             }
         }
-        if !has_weights(root) {
+        if !same_packages(root, packages) {
+            let _ = fs::remove_file(root.join(".step-packages"));
+        }
+        // new packages may read weights the old ones did not; what is there already is not fetched twice
+        if !has_weights(root) || !root.join(".step-packages").exists() {
             let _ = fs::remove_file(root.join(".step-weights"));
         }
         let earlier = fs::read(root.join("installed.json")).ok().and_then(|b| serde_json::from_slice::<Installed>(&b).ok());
@@ -1375,6 +1385,31 @@ mod tests {
         fs::create_dir_all(dir(&s, "hf-model").join("weights")).unwrap();
         fs::write(dir(&s, "hf-model").join("weights/model.gguf"), "weights").unwrap();
         assert!(!find(&s, "hf-model").unwrap().broken);
+    }
+
+    #[test]
+    fn a_model_installed_with_other_packages_than_this_version_names_asks_to_be_installed_again() {
+        // the photo models of 0.3.2 to 0.3.6 could not start: their setuptools had no pkg_resources
+        let (_d, s) = scratch();
+        let Runtime::Python { packages, .. } = catalog::model("vggt").unwrap().runtime else { panic!() };
+        record(&s, "vggt", "");
+        let root = s.packs().join("vggt");
+        env_pointing_at(&root, &python_in_folder(&s.packs(), "3.10.22").to_string_lossy());
+        fs::create_dir_all(root.join("repo/code")).unwrap();
+        fs::create_dir_all(root.join("hf/hub")).unwrap();
+        for step in ["packages", "weights"] {
+            fs::write(root.join(format!(".step-{step}")), "ok").unwrap();
+        }
+        fs::write(root.join("requirements.txt"), packages.join("\n").replace("setuptools==81.0.0", "setuptools==84.2.1")).unwrap();
+        assert!(find(&s, "vggt").unwrap().broken);
+        fs::write(root.join("requirements.txt"), packages.join("\n")).unwrap();
+        assert!(!find(&s, "vggt").unwrap().broken);
+        // the install that would put them in stopped halfway: at the new weights, at the packages
+        for step in ["weights", "packages"] {
+            fs::remove_file(root.join(format!(".step-{step}"))).unwrap();
+            assert!(find(&s, "vggt").unwrap().broken, "{step}");
+            fs::write(root.join(format!(".step-{step}")), "ok").unwrap();
+        }
     }
 
     #[test]
