@@ -56,10 +56,12 @@ pub fn fit(window: &WebviewWindow) {
     if window.is_maximized().unwrap_or(false) {
         return;
     }
-    let (Ok(at), Ok(size), Ok(Some(screen))) = (window.outer_position(), window.outer_size(), window.current_monitor()) else { return };
+    let (Ok(at), Ok(size), Ok(inner), Ok(Some(screen))) = (window.outer_position(), window.outer_size(), window.inner_size(), window.current_monitor()) else { return };
     let area = screen.work_area();
-    if let Some((at, size)) = fitted(((at.x, at.y), (size.width, size.height)), ((area.position.x, area.position.y), (area.size.width, area.size.height))) {
-        let _ = window.set_size(PhysicalSize::new(size.0, size.1));
+    let outer = (size.width.max(inner.width), size.height.max(inner.height));
+    if let Some((at, size)) = fitted(((at.x, at.y), outer), ((area.position.x, area.position.y), (area.size.width, area.size.height))) {
+        // set_size is of the page alone; Windows keeps a frame around it that cannot be seen, 16 by 9 pixels
+        let _ = window.set_size(PhysicalSize::new(size.0 - (outer.0 - inner.width), size.1 - (outer.1 - inner.height)));
         let _ = window.set_position(PhysicalPosition::new(at.0, at.1));
     }
 }
