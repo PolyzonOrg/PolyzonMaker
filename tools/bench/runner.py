@@ -249,6 +249,14 @@ def lean(torch, build, half, parts=None):
         torch.set_default_dtype(dtype)
 
 
+def in_one_precision(torch, pipeline, weights, device):
+    """A diffusers pipeline in the precision its device runs, all of it. It is built in that precision, since a full
+    copy first and a half one after needed both at once; but torch_dtype reaches only what the weights hold, and the
+    table of frequencies in TripoSG's decoder, which PartCrafter keeps, is not in them."""
+    precision = torch.float32 if device == "cpu" else torch.float16
+    return pipeline.from_pretrained(weights, torch_dtype=precision).to(dtype=precision)
+
+
 def free(torch, device):
     """What loading left behind goes back to the system before the work starts."""
     gc.collect()
@@ -384,10 +392,8 @@ def triposg(a, clock):
                                                    if k.get("device") == "cuda" else k))
     # TripoSG does not declare its stage order, which diffusers needs to offload one stage at a time
     TripoSGPipeline.model_cpu_offload_seq = "image_encoder_dinov2->transformer->vae"
-    gpu = a.device != "cpu"
     rmbg = BriaRMBG.from_pretrained(rmbg_dir).to(a.device).eval()
-    # built in the precision it runs in: a full-precision copy first and a half one after needed both at once
-    pipe = TripoSGPipeline.from_pretrained(weights, torch_dtype=torch.float16 if gpu else torch.float32)
+    pipe = in_one_precision(torch, TripoSGPipeline, weights, a.device)
     place(pipe, a.offload, a.device)
     if tight(a):  # the decoder asks about 17M grid points 50K at a time; at 2 GB that ran out of memory
         pipe.vae._decode = functools.partial(pipe.vae._decode, num_chunks=10000)
@@ -471,10 +477,8 @@ def partcrafter(a, clock):
                                                    if k.get("device") == "cuda" else k))
     # it does not declare its stage order, which diffusers needs to offload one stage at a time
     code.PartCrafterPipeline.model_cpu_offload_seq = "image_encoder_dinov2->transformer->vae"
-    precision = torch.float32 if a.device == "cpu" else torch.float16
     rmbg = BriaRMBG.from_pretrained(rmbg_dir).to(a.device).eval()
-    # torch_dtype reaches only what the weights hold; the decoder's table of frequencies is not in them
-    pipe = code.PartCrafterPipeline.from_pretrained(weights, torch_dtype=precision).to(dtype=precision)
+    pipe = in_one_precision(torch, code.PartCrafterPipeline, weights, a.device)
     place(pipe, a.offload, a.device)
     if tight(a):  # each part's surface is asked about 50K points at a time, as TripoSG's
         pipe.vae._decode = functools.partial(pipe.vae._decode, num_chunks=10000)
