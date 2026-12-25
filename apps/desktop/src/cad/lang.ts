@@ -153,15 +153,6 @@ function number(sig: string, name: string, v: unknown, above?: number): number {
 	return v;
 }
 
-/** An outline is a list of points. A finished part in its place, or a line of two, is what goes wrong: the message says which. */
-function needPoints(sig: string, points: unknown) {
-	if (!Array.isArray(points)) {
-		const got = points && typeof points === 'object' ? 'a part: give the points themselves' : shown(points);
-		throw new Error(`${sig}: needs a list of at least three points, got ${got}`);
-	}
-	if (points.length < 3) throw new Error(`${sig}: needs at least three points of a closed outline, got ${points.length}`);
-}
-
 function colorOf(sig: string, c: string): string {
 	const hex = COLORS[c] ?? c;
 	if (!/^#[0-9a-f]{6}$/i.test(hex)) throw new Error(`${sig}: «${c}» is no colour: #rrggbb or one of ${Object.keys(COLORS).join(', ')}`);
@@ -698,7 +689,7 @@ export function language(ctx: LangContext) {
 	/** Turned around Z: points are [radius, z]. */
 	function lathe(points: V2[], smooth = false) {
 		const sig = 'lathe([[r, z], …], smooth)';
-		needPoints(sig, points);
+		if (!Array.isArray(points) || points.length < 3) throw new Error(`${sig}: needs at least three points`);
 		const [first, ...rest] = points.map(([a, b]) => [number(sig, 'r', a), number(sig, 'z', b)] as V2);
 		const pen = r.draw(first);
 		if (smooth) api.spline(pen, rest);
@@ -738,7 +729,7 @@ export function language(ctx: LangContext) {
 
 	/** A closed outline as a drawing; `radius` rounds its corners. */
 	function outline(sig: string, points: V2[], radius: number) {
-		needPoints(sig, points);
+		if (!Array.isArray(points) || points.length < 3) throw new Error(`${sig}: needs at least three points`);
 		const pen = r.draw(points[0]);
 		for (const p of points.slice(1)) pen.lineTo(p);
 		return radius ? pen.close().offset(-radius, { endCap: 'round' } as never).offset(radius) : pen.close();
