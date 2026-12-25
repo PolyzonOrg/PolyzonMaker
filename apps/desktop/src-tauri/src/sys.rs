@@ -103,11 +103,35 @@ fn flags(gentle: bool) -> u32 {
 }
 
 /// A started engine. On Windows it runs in a job that ends with Polyzon Maker and takes the engine and all
-/// it started with it, though the app be killed; elsewhere its process group is stopped by the app.
+/// it started with it, though the app be killed; elsewhere its process group is stopped by the app, and by
+/// a guard when the app is gone.
 pub struct Contained {
     pub child: Child,
     #[cfg(target_os = "windows")]
     job: Option<windows::Job>,
+    #[cfg(not(target_os = "windows"))]
+    guard: Option<Child>,
+}
+
+/// Stops the engine's group once this program is gone, though it was killed or crashed: a text model would keep
+/// gigabytes of the graphics card until the computer restarts. The guard reads a pipe only this program holds,
+/// which the system closes with it. (Linux can signal a child itself, but when the thread that started it ends.)
+#[cfg(not(target_os = "windows"))]
+fn guard(group: u32) -> std::io::Result<Child> {
+    use std::os::unix::process::CommandExt;
+    let mut c = Command::new("/bin/sh");
+    c.args(["-c", "read -r _; kill -9 -$0", &group.to_string()]).env_clear();
+    c.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn()
+}
+
+#[cfg(not(target_os = "windows"))]
+impl Drop for Contained {
+    fn drop(&mut self) {
+        if let Some(guard) = &mut self.guard {
+            let _ = guard.kill(); // before its pipe closes: the group's number may be another's by now
+            let _ = guard.wait();
+        }
+    }
 }
 
 impl std::ops::Deref for Contained {
@@ -189,7 +213,8 @@ pub fn start(c: &mut Command, gentle: bool) -> std::io::Result<Contained> {
         #[cfg(target_os = "linux")]
         let _ = std::fs::write(format!("/proc/{}/oom_score_adj", child.id()), "800");
         let _ = gentle;
-        Ok(Contained { child })
+        let guard = guard(child.id()).ok();
+        Ok(Contained { child, guard })
     }
 }
 
@@ -418,6 +443,29 @@ impl Drop for Awake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn an_engine_ends_with_the_program_and_not_with_its_guard() {
+        let running = |held: &mut Contained| {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            matches!(held.child.try_wait(), Ok(None))
+        };
+        let mut held = start(engine("sleep", false).arg("30"), false).unwrap();
+        assert!(running(&mut held), "it runs while the program does");
+        drop(held.guard.as_mut().unwrap().stdin.take()); // what the system does when the program is gone, killed or not
+        assert!(!running(&mut held));
+
+        let held = start(engine("sleep", false).arg("30"), false).unwrap();
+        let group = held.child.id() as i32;
+        drop(held);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        // SAFETY: signal 0 only asks whether the group is there, and 9 ends this test's own
+        unsafe {
+            assert_eq!(kill(-group, 0), 0, "letting go of an engine does not stop it");
+            kill(-group, SIGKILL);
+        }
+    }
 
     #[test]
     fn windows_refusing_a_program_is_told_by_its_number_in_any_language() {
