@@ -5,6 +5,7 @@ import { core, type Job } from '../lib/core';
 import { pictures } from '../lib/scad';
 import { go } from '../lib/state.svelte';
 import type { Look } from './chat/scad-run';
+import { BY_HAND } from './by-hand';
 import { checked, form } from './fields';
 import type { ScadParam } from './openscad/parser';
 
@@ -100,8 +101,10 @@ async function set(values: Record<string, unknown>) {
 
 async function open(slug: string) {
 	const { TOOLS } = await import('./tools/registry');
-	if (!TOOLS.some((t) => t.slug === slug)) throw new Error(`No tool «${slug}». maker_tools_list has them all.`);
+	const tool = TOOLS.find((t) => t.slug === slug);
+	if (!tool) throw new Error(`No tool «${slug}». maker_tools_list has them all.`);
 	go('tool', slug);
+	if (BY_HAND.has(slug)) throw new Error(`«${tool.title}» is open in the window for the person: it works by hand only, with no form to fill in from here.`);
 	for (let waited = 0; bench?.slug !== slug && waited < 30_000; waited += 100) await sleep(100);
 	await settled();
 }
@@ -195,7 +198,7 @@ export async function toolCall(call: string, args: Record<string, unknown>): Pro
 		const { TOOLS } = await import('./tools/registry');
 		const wanted = String(args.query ?? '').trim();
 		const found = wanted ? new Set((await import('./tools/catalog-search')).findTools(wanted).hits.map((h) => h.slug)) : null;
-		return TOOLS.filter((t) => !found || found.has(t.slug)).map(({ slug, title, description, category }) => ({ slug, title, description, category }));
+		return TOOLS.filter((t) => !found || found.has(t.slug)).map(({ slug, title, description, category }) => ({ slug, title, description, category, ...(BY_HAND.has(slug) && { by_hand: true }) }));
 	}
 	if (call.startsWith('cad_')) return (await import('../cad/agent')).cadCall(call.slice(4), args);
 	if (call === 'scad_open') return scadOpen(args);
