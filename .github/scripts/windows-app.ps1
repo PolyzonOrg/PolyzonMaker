@@ -82,8 +82,11 @@ Step 'make a model from a picture' {
     "$($j.seconds) s, $($j.peak_mb) MB, notes: $($j.notes)"
 }
 Step 'print files' {
-    Ask Post "/v1/jobs/$script:job/prepare?height=80" | Out-Null
-    Get-ChildItem "$env:LOCALAPPDATA\org.polyzon.maker\jobs\$script:job" print.* | ForEach-Object { "$($_.Name) $([int]($_.Length / 1KB)) KB" }
+    Ask Post "/v1/jobs/$script:job/prepare?height=80" | Out-Null # the answer says only that the window began
+    $folder = "$env:LOCALAPPDATA\org.polyzon.maker\jobs\$script:job"
+    $files = Until 300 { $f = @(Get-ChildItem $folder print.stl, print.3mf -ErrorAction Stop | Where-Object Length -gt 0); if ($f.Count -eq 2) { $f } }
+    if (!$files) { throw "no print files after 5 minutes: $((Get-ChildItem $folder).Name -join ', ')" }
+    ($files | ForEach-Object { "$($_.Name) $([int]($_.Length / 1KB)) KB" }) -join ', '
 }
 Step 'uninstall' {
     Get-Process polyzon-maker -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2

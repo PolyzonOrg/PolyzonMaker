@@ -236,12 +236,24 @@ def crafter(tmp_path, monkeypatch):
             calls["load"] = (weights, options)
             return cls()
 
-        def to(self, device):
-            calls["to"] = device
+        def to(self, device=None, dtype=None):
+            calls["to" if device else "all_in"] = device or dtype
+            return self
 
-        def __call__(self, **options):
+        def __call__(self, **options):  # as the real one: what a part's surface fails with is swallowed, and None comes
             calls["run"] = options
-            return types.SimpleNamespace(meshes=[part(1.0), None, part(5.0)])
+            meshes = []
+            for made in calls.get("surfaces", [part(1.0), None, part(5.0)]):
+                try:
+                    meshes.append(sys.modules["src.pipelines.pipeline_partcrafter"].hierarchical_extract_geometry(made))
+                except Exception:
+                    meshes.append(None)
+            return types.SimpleNamespace(meshes=meshes)
+
+    def surface(made):
+        if isinstance(made, Exception):
+            raise made
+        return made
 
     rmbg = types.SimpleNamespace(to=lambda device: types.SimpleNamespace(eval=lambda: "rmbg"))
     torch = types.SimpleNamespace(float16="half", float32="full", zeros=lambda *_, **__: None, no_grad=contextlib.nullcontext,
@@ -251,7 +263,7 @@ def crafter(tmp_path, monkeypatch):
         "torch": torch, "trimesh": types.SimpleNamespace(),
         "huggingface_hub": types.SimpleNamespace(snapshot_download=lambda repo, **_: f"hub/{repo}"),
         "src.models.briarmbg": types.SimpleNamespace(BriaRMBG=types.SimpleNamespace(from_pretrained=lambda where: rmbg)),
-        "src.pipelines.pipeline_partcrafter": types.SimpleNamespace(PartCrafterPipeline=Pipeline),
+        "src.pipelines.pipeline_partcrafter": types.SimpleNamespace(PartCrafterPipeline=Pipeline, hierarchical_extract_geometry=surface),
         "src.utils.image_utils": types.SimpleNamespace(prepare_image=lambda path, **options: calls.update(picture=(path, options)) or "picture"),
     }
     for name in ("src", "src.models", "src.pipelines", "src.utils"):
@@ -268,6 +280,7 @@ def crafter(tmp_path, monkeypatch):
 def test_partcrafter_makes_the_parts_asked_for_from_one_picture(crafter):
     runner.partcrafter(args(parts=6, repo="pack/repo"), Clock())
     assert crafter["load"] == ("hub/wgsxm/PartCrafter", {"torch_dtype": "half"})
+    assert crafter["all_in"] == "half", "tables the weights do not hold are made in full: a full one met a half layer in every part"
     assert crafter["run"]["image"] == ["picture"] * 6, "the same picture once for each part"
     assert crafter["run"]["attention_kwargs"] == {"num_parts": 6}
     assert crafter["picture"][1]["device"] == "cuda"
@@ -275,6 +288,28 @@ def test_partcrafter_makes_the_parts_asked_for_from_one_picture(crafter):
     assert crafter["exported"] == "out.glb"
     assert "pack/repo" in sys.path, "its weights name its classes as src.…"
     assert sys.modules["torch_cluster"].fps is None, "training's sampler, never called in a run, is not needed"
+
+
+def test_a_part_the_card_had_no_memory_for_stops_the_run_and_is_not_just_missing(crafter):
+    # the program goes a step down its memory ladder at these words; PartCrafter keeps them to itself
+    part = types.SimpleNamespace(area=1.0, faces=[0] * 10)
+    crafter["surfaces"] = [part, RuntimeError("CUDA out of memory. Tried to allocate 2.00 GiB")]
+    with pytest.raises(RuntimeError, match="CUDA out of memory"):
+        runner.partcrafter(args(parts=2), Clock())
+
+
+def test_when_no_part_has_a_surface_the_run_says_why(crafter):
+    crafter["surfaces"] = [RuntimeError("mat1 and mat2 must have the same dtype")] * 2
+    with pytest.raises(RuntimeError, match="same dtype"):
+        runner.partcrafter(args(parts=2), Clock())
+
+
+def test_a_part_with_no_surface_leaves_the_others_and_is_said(crafter, capsys):
+    part = types.SimpleNamespace(area=1.0, faces=[0] * 10)
+    crafter["surfaces"] = [part, ValueError("expanded_coords is too large")]
+    runner.partcrafter(args(parts=2), Clock())
+    assert len(crafter["parts"]) == 1
+    assert "expanded_coords is too large" in capsys.readouterr().out
 
 
 def test_partcrafter_on_the_processor_runs_in_full_precision_there(crafter):
