@@ -238,7 +238,7 @@ fn checked(store: &Store, mut pack: Installed) -> Installed {
 fn whole(store: &Store, root: &Path, pack: &Installed) -> bool {
     match catalog::model(&pack.id).map(|m| m.runtime) {
         Some(Runtime::Python { weights_bytes, packages, .. }) => {
-            python_in(&root.join("env")).exists() && same_packages(root, &packages) && repo_root(&root.join("repo")).is_some() && (weights_bytes == 0 || has_weights(root)) && mend_env(store, root)
+            python_in(&root.join("env")).exists() && same_packages(root, &packages) && repo_root(&root.join("repo")).is_some() && (weights_bytes == 0 || root.join(".step-weights").exists() && has_weights(root)) && mend_env(store, root)
         }
         Some(Runtime::Native { exe, weights, .. }) => find_exe(&root.join("bin"), &exe).is_some() && weights.iter().all(|w| root.join("weights").join(&w.name).exists()),
         Some(Runtime::Plugin { code, weights, .. }) => {
@@ -1397,14 +1397,19 @@ mod tests {
         env_pointing_at(&root, &python_in_folder(&s.packs(), "3.10.22").to_string_lossy());
         fs::create_dir_all(root.join("repo/code")).unwrap();
         fs::create_dir_all(root.join("hf/hub")).unwrap();
-        fs::write(root.join(".step-packages"), "ok").unwrap();
+        for step in ["packages", "weights"] {
+            fs::write(root.join(format!(".step-{step}")), "ok").unwrap();
+        }
         fs::write(root.join("requirements.txt"), packages.join("\n").replace("setuptools==81.0.0", "setuptools==84.2.1")).unwrap();
         assert!(find(&s, "vggt").unwrap().broken);
         fs::write(root.join("requirements.txt"), packages.join("\n")).unwrap();
         assert!(!find(&s, "vggt").unwrap().broken);
-        // the install that would put them in stopped halfway
-        fs::remove_file(root.join(".step-packages")).unwrap();
-        assert!(find(&s, "vggt").unwrap().broken);
+        // the install that would put them in stopped halfway: at the new weights, at the packages
+        for step in ["weights", "packages"] {
+            fs::remove_file(root.join(format!(".step-{step}"))).unwrap();
+            assert!(find(&s, "vggt").unwrap().broken, "{step}");
+            fs::write(root.join(format!(".step-{step}")), "ok").unwrap();
+        }
     }
 
     #[test]

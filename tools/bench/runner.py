@@ -592,9 +592,9 @@ def things(pictures, folder):
 
 
 def points_of(view, thing):
-    """A photo's points on the thing, and the way from each to its camera: not its very edge nor where the depth jumps, as a pixel there lies between
-    the thing and what is behind it. The model's own doubt is no reason to drop one: it doubts what is thin, and
-    a teapot lost its handle."""
+    """A photo's points on the thing, and the way from each to its camera. Not the thing's very edge nor where the
+    depth jumps, as a pixel there lies between the thing and what is behind it. The model's own doubt is no reason
+    to drop one: it doubts what is thin, and a teapot lost its handle."""
     from mapanything.utils.geometry import depth_edge
     from scipy.ndimage import binary_erosion
     of = lambda name: view[name][0].float().cpu().numpy()
