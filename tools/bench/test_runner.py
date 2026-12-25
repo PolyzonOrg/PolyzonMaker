@@ -173,21 +173,72 @@ class Numbers(np.ndarray):
         return np.asarray(self)
 
 
-def test_a_hosted_model_drops_its_least_sure_points(monkeypatch):
-    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(quantile=np.quantile))
-    sure = np.arange(10.0).reshape(1, 10, 1).view(Numbers)
-    points = np.arange(30.0).reshape(1, 10, 3).view(Numbers)
-    found = runner.points_of({"conf": sure, "pts3d": points})
-    assert len(found) == 7
-    assert found[0].tolist() == [9.0, 10.0, 11.0], "the three least sure are gone"
+def test_only_points_on_the_thing_are_kept(monkeypatch):
+    for name in ("mapanything", "mapanything.utils"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    jumps = np.zeros((12, 12), bool)
+    jumps[5, 5] = True  # the spout in front of the belly
+    monkeypatch.setitem(sys.modules, "mapanything.utils.geometry", types.SimpleNamespace(depth_edge=lambda depth, rtol: jumps))
+    rows, columns = np.mgrid[:12, :12]
+    view = {"pts3d": np.stack([rows, columns, rows], -1)[None], "depth_along_ray": np.ones((1, 12, 12, 1))}
+    thing = np.zeros((12, 12), bool)
+    thing[2:11, 2:11] = True
+    kept = {(int(r), int(c)) for r, c, _ in runner.points_of({k: v.view(Numbers) for k, v in view.items()}, thing)}
+    assert (6, 6) in kept
+    assert not kept & {(0, 0), (2, 2), (3, 3)}, "the room and the rim, where a pixel is half of what is behind"
+    assert (5, 5) not in kept, "where the depth jumps"
+    unseen = {**view, "mask": np.zeros((1, 12, 12, 1))}
+    assert len(runner.points_of({k: v.view(Numbers) for k, v in unseen.items()}, thing)) == 0
 
 
-def test_what_the_first_camera_saw_stands_up_and_faces_the_front_of_the_glb():
+def turned(degrees, axis):
+    """A camera's turn as the models give it: a quaternion, x y z w."""
+    from scipy.spatial.transform import Rotation
+    return Rotation.from_euler(axis, degrees, degrees=True)
+
+
+def test_what_a_level_camera_saw_stands_up_and_faces_the_front_of_the_glb():
     # as the camera sees it, OpenCV's way: y down, z away from the camera
-    top, near, far, right = runner.upright(np.array([[0.0, -1.0, 3.0], [0.0, 0.0, 2.0], [0.0, 0.0, 4.0], [1.0, 0.0, 3.0]]))
+    top, near, far, right = runner.standing(np.array([[0.0, -1.0, 3.0], [0.0, 0.0, 2.0], [0.0, 0.0, 4.0], [1.0, 0.0, 3.0]]), [(0, 0, 0, 1)])
     assert top[1] > 0, "the top of the photo is up, a GLB's +y"
     assert near[2] > far[2], "the side the camera saw faces +z, where a GLB's front is"
     assert right[0] > 0, "and stays on the right: a turn, not a mirror, so no surface turns inside out"
+
+
+def test_a_thing_photographed_from_above_and_all_round_does_not_lean():
+    # four cameras round a thing, each looking 30 degrees down, measured from the third of them, as Pi3 does
+    down = [turned(90 * i, "y") * turned(-30, "x") for i in range(4)]
+    cameras = [down[2].inv() * c for c in down]
+    up, front = down[2].inv().apply([[0, -1, 0], [0, 0, -1]])  # of the table, and towards the first camera
+    stands = runner.standing(np.array([up, front]), [c.as_quat() for c in cameras])
+    assert np.allclose(stands, [[0, 1, 0], [0, 0, 1]])
+
+
+def test_a_photo_from_straight_above_has_its_foot_to_the_front():
+    foot, nearest = runner.standing(np.array([[0.0, 1.0, 5.0], [0.0, 0.0, 4.0]]), [turned(-90, "x").as_quat(), (0, 0, 0, 1), (0, 0, 0, 1), (0, 0, 0, 1)])
+    assert np.isfinite([foot, nearest]).all()
+
+
+def test_the_encoder_comes_from_the_pinned_code_and_not_from_the_network(monkeypatch):
+    torch = types.SimpleNamespace(hub=types.SimpleNamespace(load=lambda *_, **__: pytest.fail("asked GitHub for dinov2")))
+    backbones = types.SimpleNamespace(dinov2_vitl14_reg=lambda pretrained: ("large", pretrained))
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    for name in ("mapanything", "mapanything.models", "mapanything.models.external", "mapanything.models.external.dinov2"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    monkeypatch.setitem(sys.modules, "mapanything.models.external.dinov2.hub", types.SimpleNamespace(backbones=backbones))
+    runner.encoder_from_the_repo()
+    assert torch.hub.load("facebookresearch/dinov2", "dinov2_vitl14_reg", force_reload=False) == ("large", False)
+
+
+def test_the_photo_models_get_every_photo_upright_and_as_png(tmp_path):
+    lying = Image.new("RGB", (40, 20))
+    exif = lying.getexif()
+    exif[0x0112] = 6  # the phone was held upright
+    lying.save(tmp_path / "a.jpg", exif=exif)
+    Image.new("RGB", (30, 30)).save(tmp_path / "b.webp")  # MapAnything passes over these
+    made = runner.upright_pngs([tmp_path / "a.jpg", tmp_path / "b.webp"], tmp_path)
+    assert [Image.open(p).format for p in made] == ["PNG", "PNG"]
+    assert [Image.open(p).size for p in made] == [(20, 40), (30, 30)]
 
 
 @pytest.mark.parametrize("variant, weights", [("", "facebook/map-anything-apache"), ("pi3", "yyfz233/Pi3"), ("vggt", "facebook/VGGT-1B")])
@@ -196,10 +247,11 @@ def test_each_photo_model_fetches_its_own_weights(variant, weights, monkeypatch)
     monkeypatch.setitem(sys.modules, "numpy", np)
     monkeypatch.setitem(sys.modules, "open3d", types.SimpleNamespace())
     monkeypatch.setitem(sys.modules, "trimesh", types.SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "rembg", types.SimpleNamespace(new_session=got.append))
     monkeypatch.setattr(runner, "fetch", lambda repo, *_, **__: got.append(repo))
     monkeypatch.setattr(sys, "path", list(sys.path))
     runner.photos(args(variant=variant, prefetch=True), Clock())
-    assert got == [weights]
+    assert got == [weights, runner.CUTTER], "its weights, and what takes the room away around the thing"
 
 
 def test_a_hub_model_takes_its_config_and_safetensors_and_none_of_its_other_copies(monkeypatch):
@@ -210,6 +262,7 @@ def test_a_hub_model_takes_its_config_and_safetensors_and_none_of_its_other_copi
     monkeypatch.setattr(runner, "fetch", lambda repo, patterns=None, **_: got.append((repo, patterns)))
     for name in ("numpy", "open3d", "trimesh", "torch"):
         monkeypatch.setitem(sys.modules, name, np if name == "numpy" else types.SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "rembg", types.SimpleNamespace(new_session=lambda *_: None))
     monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=lambda *_, **__: None))
     monkeypatch.setattr(sys, "path", list(sys.path))
     runner.photos(args(variant="vggt", prefetch=True), Clock())

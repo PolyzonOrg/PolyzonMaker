@@ -194,6 +194,20 @@ mod tests {
         }
     }
 
+    /// hydra 0.11 reads pkg_resources, which setuptools 82 no longer has: the models of several photos
+    /// stopped at their first line.
+    #[test]
+    fn hydra_gets_a_setuptools_that_still_has_pkg_resources() {
+        for model in &catalog().models {
+            let Runtime::Python { packages, .. } = &model.runtime else { continue };
+            let pin = |name: &str| packages.iter().find_map(|p| p.strip_prefix(name)?.strip_prefix("=="));
+            if pin("hydra-core").is_some_and(|v| v.starts_with("0.")) {
+                let major = pin("setuptools").and_then(|v| v.split('.').next()?.parse::<u32>().ok());
+                assert!(major.is_some_and(|m| m < 82), "{}: setuptools {major:?}", model.id);
+            }
+        }
+    }
+
     #[test]
     fn a_model_turned_after_the_engine_is_turned_as_its_own_code_exports_it() {
         for m in &catalog().models {

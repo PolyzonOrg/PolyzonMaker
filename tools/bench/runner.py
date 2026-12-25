@@ -17,6 +17,7 @@ Several photos of one object lie beside --image as view-1.png, view-2.png and so
 """
 
 import argparse
+import dataclasses
 import functools
 import gc
 import hashlib
@@ -25,6 +26,7 @@ import importlib.util
 import json
 import os
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -543,7 +545,7 @@ def triposr(a, clock):
     clock.mark("export")
 
 
-# Weights, for models MapAnything only hosts the wrapper in its code (those wrappers need CUDA), and what of the
+# Weights, for models MapAnything only hosts the wrapper in its code, and what of the
 # weights' repository is read when not all of it.
 PHOTOS = {
     "": ("facebook/map-anything-apache", None, None),  # the Apache 2.0 weights
@@ -552,44 +554,114 @@ PHOTOS = {
 }
 
 
-def points_of(view):
-    """A hosted model's points of one photo, without its least sure third."""
+def encoder_from_the_repo():
+    """VGGT and MapAnything ask torch.hub for their encoder: dinov2's code as its `main` is that day, and for VGGT
+    1.1 GB of weights that its own then replace. Pi3 takes the same encoder from MapAnything's code, which is
+    pinned and already here: so do they."""
     import torch
-    sure = view["conf"][0].float().squeeze(-1)
-    return view["pts3d"][0][sure >= torch.quantile(sure, 0.3)].float().cpu().numpy()
+    from mapanything.models.external.dinov2.hub import backbones
+    torch.hub.load = lambda repo, name, **_: getattr(backbones, name)(pretrained=False)
 
 
-def by_wrapper(a, pictures, clock):
+CUTTER = "isnet-general-use"  # a second a photo on a processor, where BiRefNet takes many; what it leaves is looked at through all the photos
+
+
+def upright_pngs(paths, folder):
+    """The photos as the models read them: MapAnything passes over a .webp without a word."""
+    from PIL import Image, ImageOps
+    made = []
+    for i, path in enumerate(paths):
+        made.append(str(Path(folder) / f"{i:03}.png"))
+        ImageOps.exif_transpose(Image.open(path)).convert("RGB").save(made[-1])
+    return made
+
+
+def things(pictures, folder):
+    """Which pixels of each photo are the thing. The models need the whole photo to know where it was taken
+    from, but the table and the walls are not to be printed: with them in, the thing was lost in the room."""
+    import rembg
+    from PIL import Image
+    from mapanything.utils.image import load_images
+    session, masks = rembg.new_session(CUTTER), []
+    for path in pictures:
+        masks.append(str(Path(folder) / f"mask-{Path(path).name}"))
+        rembg.remove(Image.open(path), session=session, only_mask=True).convert("RGB").save(masks[-1])
+    # through the models' own resize and crop: a pixel of the mask stays a pixel of the photo
+    found = [view["img"][0, 0].numpy() > 0.5 for view in load_images(masks, norm_type="identity")]
+    return found if any(m.any() for m in found) else [~m for m in found]  # no one thing in any: a room is wanted whole
+
+
+def points_of(view, thing):
+    """A photo's points on the thing: not its very edge nor where the depth jumps, as a pixel there lies between
+    the thing and what is behind it. The model's own doubt is no reason to drop one: it doubts what is thin, and
+    a teapot lost its handle."""
+    from mapanything.utils.geometry import depth_edge
+    from scipy.ndimage import binary_erosion
+    of = lambda name: view[name][0].float().cpu().numpy()
+    keep = binary_erosion(thing, iterations=2) & ~depth_edge(of("depth_along_ray").squeeze(-1), rtol=0.03)
+    if "mask" in view:
+        keep &= of("mask").squeeze(-1) > 0
+    return of("pts3d")[keep]
+
+
+def halved(part, kind, full):
+    """8 GB of a card hold MapAnything and VGGT only so. `part`, most of the weights, computes in half precision
+    anyway: now it holds them so too, which moves the depth by 0.1 to 0.3 %. It leaves the card once done, and
+    `full` gives what it made to the rest of the model as that expects it."""
+    part.to(kind)
+    part.register_forward_hook(lambda _, __, made: (part.cpu(), full(made))[1])
+
+
+def by_wrapper(a):
     import torch
     from mapanything.utils.image import load_images
 
+    if a.device != "cuda":  # all the wrappers ask of a card is whether it knows bfloat16; without one they run in full precision
+        torch.cuda.get_device_capability = lambda *_: (8, 0)
     module = importlib.import_module(f"mapanything.models.external.{a.variant}")
-    model = getattr(module, PHOTOS[a.variant][1])(name=a.variant, torch_hub_force_reload=False).to(a.device).eval()
-    clock.mark("load")
-    pictures = load_images(pictures, norm_type="identity")  # these models normalise for themselves
-    for view in pictures:
-        view["img"] = view["img"].to(a.device)
-    with torch.no_grad():
-        return [points_of(view) for view in model(pictures)]
+    model = getattr(module, PHOTOS[a.variant][1])(name=a.variant, torch_hub_force_reload=False).eval()
+    if a.variant == "vggt" and a.device == "cuda":
+        model.model.point_head = model.model.track_head = None  # nobody reads what they make
+        halved(model.model.aggregator, model.dtype, lambda out: ([layer.float() for layer in out[0]], out[1]))
+    model.to(a.device)
+
+    def run(pictures):
+        pictures = load_images(pictures, norm_type="identity")  # these models normalise for themselves
+        for view in pictures:
+            view["img"] = view["img"].to(a.device)
+        with torch.no_grad():
+            return model(pictures)
+    return run
 
 
-def by_mapanything(a, pictures, clock):
+def by_mapanything(a):
+    import torch
     from mapanything.models import MapAnything
     from mapanything.utils.image import load_images
 
-    model = MapAnything.from_pretrained(PHOTOS[""][0]).to(a.device)
-    clock.mark("load")
-    amp = a.device == "cuda"
-    found = model.infer(load_images(pictures), memory_efficient_inference=True, minibatch_size=1, use_amp=amp, amp_dtype="bf16",
-                        apply_mask=True, mask_edges=True, apply_confidence_mask=True, confidence_percentile=30)
-    return [p["pts3d"][0][p["mask"][0].squeeze(-1) > 0].float().cpu().numpy() for p in found]
+    model = MapAnything.from_pretrained(PHOTOS[""][0])
+    if a.device == "cuda":
+        halved(model.encoder, torch.bfloat16, lambda made: dataclasses.replace(made, features=made.features.float()))
+    model.to(a.device)
+    return lambda pictures: model.infer(load_images(pictures), memory_efficient_inference=True, minibatch_size=1, use_amp=a.device == "cuda",
+                                        amp_dtype="bf16", apply_mask=True, mask_edges=True)
 
 
-def upright(points):
-    """MapAnything and the models it hosts place points as the first photo's camera saw them, OpenCV's way:
-    y down, z away from the camera. A GLB stands on +y and faces +z, so read as they came, the thing lay
-    on its head with its back to the front: a half turn about x."""
-    return points * (1.0, -1.0, -1.0)
+def standing(points, turns):
+    """As a GLB stands, up on +y and its front to +z, from how the cameras were turned (quaternions, x y z w, in
+    OpenCV's axes: y down, z away). Each model has a camera of its own to measure from (Pi3's is not the first),
+    and a person looks down at a thing on a table: up is what the cameras hold up between them, and the front
+    is where the first one stood. From straight above, that is the foot of the photo."""
+    import numpy as np
+    x, y, z, w = np.asarray(turns, dtype=np.float64).T
+    down = np.stack([2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)], 1)
+    ahead = np.stack([2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)], 1)
+    unit = lambda v: v / np.linalg.norm(v)
+    up = unit(-down.mean(0))
+    level = lambda v: v - up * (v @ up)
+    front = level(-ahead[0])
+    front = unit(front if np.linalg.norm(front) > 0.3 else level(down[0]))
+    return points @ np.stack([np.cross(up, front), up, front]).T
 
 
 def photos(a, clock):
@@ -600,22 +672,37 @@ def photos(a, clock):
     import trimesh
 
     if a.prefetch:
+        import rembg
         fetch(PHOTOS[a.variant][0], PHOTOS[a.variant][2])
+        rembg.new_session(CUTTER)  # fetches it
         return
-    pictures = [str(p) for p in (Path(a.image), *views(a))]
-    points = (by_wrapper if a.variant else by_mapanything)(a, pictures, clock)
+    import torch
+    encoder_from_the_repo()
+    run = (by_wrapper if a.variant else by_mapanything)(a)
+    clock.mark("load")
+    with tempfile.TemporaryDirectory() as folder:
+        pictures = upright_pngs((Path(a.image), *views(a)), folder)
+        thing = things(pictures, folder)
+        clock.mark("background")
+        found = run(pictures)
+    points = np.concatenate([points_of(view, mask) for view, mask in zip(found, thing)]).astype(np.float64)
+    points = standing(points, np.stack([view["cam_quats"][0].float().cpu().numpy() for view in found]))
+    del run, found
+    free(torch, a.device)
     clock.mark("generate")
-    cloud = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(upright(np.concatenate(points).astype(np.float64))))
+    cloud = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(points))
     span = float(np.linalg.norm(cloud.get_max_bound() - cloud.get_min_bound()))
-    cloud = cloud.voxel_down_sample(span / 400)
+    cloud = cloud.voxel_down_sample(span / 300)
     cloud, _ = cloud.remove_statistical_outlier(nb_neighbors=24, std_ratio=2.0)
     cloud.estimate_normals(o3d.geometry.KDTreeSearchParamHybrid(radius=span / 60, max_nn=40))
     cloud.orient_normals_consistent_tangent_plane(24)
-    mesh, density = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(cloud, depth=9)
-    mesh.remove_vertices_by_mask(np.asarray(density) < np.quantile(np.asarray(density), 0.08))  # Poisson's skin over empty space
-    mesh.remove_degenerate_triangles()
+    # Closed all round, over the side no photo saw too: a print is a body. On one thread, 7 seconds: more of
+    # them wait for each other, 4 took 24 seconds and 12 took minutes on a computer busy with something else.
+    skin, _ = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(cloud, depth=8, n_threads=1)
+    mesh = trimesh.Trimesh(np.asarray(skin.vertices), np.asarray(skin.triangles), process=False)
+    mesh = max(mesh.split(only_watertight=False), key=lambda body: len(body.faces))
     clock.mark("surface")
-    trimesh.Trimesh(np.asarray(mesh.vertices), np.asarray(mesh.triangles), process=False).export(a.out)
+    mesh.export(a.out)
     clock.mark("export")
 
 
