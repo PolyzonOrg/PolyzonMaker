@@ -541,6 +541,8 @@ const PICKLE = /\.(bin|ckpt|pt|pth|pkl)$/i;
 const KNOWN: Record<string, string> = {
 	'stabilityai/TripoSR': 'triposr',
 	'VAST-AI/TripoSG': 'triposg',
+	'stepfun-ai/Step1X-3D': 'step1x',
+	'wgsxm/PartCrafter': 'partcrafter',
 	'tencent/Hunyuan3D-2mini': 'hunyuan-mini',
 	'tencent/Hunyuan3D-2': 'hunyuan-2',
 	'tencent/Hunyuan3D-2.1': 'hunyuan-2-1',

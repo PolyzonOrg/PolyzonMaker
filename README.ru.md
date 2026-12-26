@@ -90,6 +90,7 @@ xattr -dr com.apple.quarantine "/Applications/Polyzon Maker.app"
 | Pixal3D | 3D-модель по фото | MIT и условия DINOv3 |
 | Hunyuan3D-2 mini Turbo, 2, 2.1, 2mv | 3D-модель по одному или нескольким фото | Tencent Hunyuan Community: недоступна в ЕС, Великобритании и Южной Корее |
 | TripoSG, TripoSR | 3D-модель по фото | MIT |
+| Step1X-3D | только форма по фото, без цвета | Apache-2.0 |
 | PartCrafter | 3D-модель по фото из 2–8 отдельных деталей, каждая своим цветом | MIT |
 | MapAnything | настоящая форма и размер по нескольким фото | Apache-2.0 |
 | Pi3, VGGT | настоящая форма и размер по нескольким фото | CC BY-NC 4.0: только некоммерческое использование |

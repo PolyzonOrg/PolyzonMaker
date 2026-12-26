@@ -94,6 +94,7 @@ The program downloads model weights from their authors on Hugging Face only when
 | Pixal3D | a 3D model from a photo | MIT, DINOv3 terms |
 | Hunyuan3D-2 mini Turbo, 2, 2.1, 2mv | a 3D model from a photo or several | Tencent Hunyuan Community: not offered in the EU, the UK and South Korea |
 | TripoSG, TripoSR | a 3D model from a photo | MIT |
+| Step1X-3D | the shape alone from a photo, without colour | Apache-2.0 |
 | PartCrafter | a 3D model from a photo in 2 to 8 separate parts, each in its own colour | MIT |
 | MapAnything | a real-size shape from several photos | Apache-2.0 |
 | Pi3, VGGT | a real-size shape from several photos | CC BY-NC 4.0: no commercial use |

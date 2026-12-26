@@ -379,6 +379,55 @@ def test_partcrafter_takes_its_whole_repository_and_the_small_background_cutter(
     assert "run" not in crafter
 
 
+@pytest.mark.parametrize("name, value", [
+    ("a ball", lambda p: 0.7 - (p ** 2).sum(-1) ** 0.5),
+    ("a wall thinner than a step", lambda p: 0.012 - abs(p[:, 0] - 0.301))])
+def test_only_what_lies_by_the_surface_is_asked_finely_and_the_surface_is_the_same(name, value):
+    torch = pytest.importorskip("torch")
+    asked = []
+
+    def ask(points):
+        asked.append(len(points))
+        return value(points)
+    got = runner.near_surface(torch, ask, 96, 1.05)
+    line = torch.arange(97) * (2.1 / 96) - 1.05
+    want = value(torch.cartesian_prod(line, line, line)).reshape(97, 97, 97)
+    wrong = (got > 0) != (want > 0)
+    assert not wrong.any(), f"{name}: {int(wrong.sum())} points on the wrong side"
+    assert sum(asked) < 97 ** 3 / 3, "asking everywhere is what this is there to spare"
+
+
+def test_step1x_never_runs_the_file_under_tencents_license_nor_what_only_training_needs(tmp_path, monkeypatch):
+    code = tmp_path / "step1x3d_geometry"
+    for name, text in {"__init__": "from pytorch_lightning.utilities.rank_zero import rank_zero_debug, rank_zero_info, rank_zero_only\nfrom . import data, models, systems",
+                       "data": "raise ImportError('training')", "systems": "raise ImportError('training')", "models/__init__": "from . import autoencoders, conditional_encoders",
+                       "models/conditional_encoders/__init__": "from . import t5_encoder", "models/conditional_encoders/t5_encoder": "raise ImportError('bs4')",
+                       "models/conditional_encoders/dinov2_with_registers/__init__": "",
+                       "models/conditional_encoders/dinov2_with_registers/modeling_dinov2_with_registers": "class Dinov2WithRegistersPreTrainedModel: pass",
+                       "models/autoencoders/__init__": "from .volume_decoders import HierarchicalVolumeDecoder, VanillaVolumeDecoder",
+                       "models/autoencoders/volume_decoders": "raise ImportError('non-commercial')",
+                       "models/pipelines/__init__": "", "models/pipelines/pipeline": "class Step1X3DGeometryPipeline: pass"}.items():
+        (code / name).parent.mkdir(parents=True, exist_ok=True)
+        (code / f"{name}.py").write_text(text)
+    monkeypatch.syspath_prepend(tmp_path)
+    before = set(sys.modules)
+    try:
+        pipeline = runner.step1x_code()
+    finally:
+        for name in set(sys.modules) - before:
+            del sys.modules[name]
+    assert {"vae", "visual_encoder"} == set(pipeline._exclude_from_cpu_offload), "both are asked past the hooks that would bring them to the card"
+
+
+def test_step1x_takes_only_the_shapes_weights(monkeypatch):
+    got = []
+    monkeypatch.setattr(runner, "fetch", lambda repo, patterns=None, **_: got.append((repo, patterns)))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    runner.step1x(args(prefetch=True), Clock())
+    assert got == [("stepfun-ai/Step1X-3D", ["Step1X-3D-Geometry-1300m/*"]), ("facebook/dinov2-with-registers-large", ["*.json"])]
+    assert all(name.startswith("Step1X-3D-Geometry-1300m/") for name in runner.PINS[got[0][0]][1])
+
+
 @pytest.mark.parametrize("device, precision", [("cuda", "half"), ("cpu", "full")])
 def test_triposg_runs_in_one_precision_whatever_its_weights_leave_out(tmp_path, monkeypatch, device, precision):
     # from 0.3.3 to 0.3.6 it was loaded in half by torch_dtype alone: its decoder's table of frequencies is not in
