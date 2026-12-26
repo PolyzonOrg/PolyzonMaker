@@ -7,6 +7,7 @@
                      [--device cuda|mps|cpu] [--vram-cap-gb N] [--offload none|model|sequential]
     python runner.py hunyuan --variant mini|2|mv|2.1 ...
     python runner.py partcrafter --parts N ...
+    python runner.py step1x ...
     python runner.py photos [--variant pi3|vggt] --repo DIR --image IN --out OUT.glb
     python runner.py cut --repo DIR --image IN --out OUT.png
 
@@ -115,6 +116,17 @@ PINS = {  # made by pins.mjs
         "vae/config.json": "git:4e372be189914d498950c05a3b2192cf372ace03",
         "vae/diffusion_pytorch_model.safetensors": "sha256:b43b006e5692223877427cdb568c2c1477f52a2d226db4d5eb354b4886c167a4",
     }),
+    "stepfun-ai/Step1X-3D": ("bf7084495b3a72222f36549b7942948aa4d9daa7", {
+        "Step1X-3D-Geometry-1300m/model_index.json": "git:d5ab48389b3079791b79b28989c6681d5a4ed085",
+        "Step1X-3D-Geometry-1300m/scheduler/scheduler_config.json": "git:c050b0603691e1e6151ea3c445317b2f05fa0ef4",
+        "Step1X-3D-Geometry-1300m/transformer/config.json": "git:e41bf70c855285dea9e8b4751781e37d18bbf979",
+        "Step1X-3D-Geometry-1300m/transformer/diffusion_pytorch_model.safetensors": "sha256:a8cfc27716009acc60035f2489a9b61de81790625b70aa27a682efc99a5137a9",
+        "Step1X-3D-Geometry-1300m/vae/config.json": "git:feb85fac0a393217ecbabdebf9db8683d3ef2138",
+        "Step1X-3D-Geometry-1300m/vae/diffusion_pytorch_model.safetensors": "sha256:aa1b17360f6614a54ab3b971c966cfe64ff87a5445186b02c666e634b59c8302",
+        "Step1X-3D-Geometry-1300m/visual_eature_extractor/preprocessor_config.json": "git:051e8682efc08fe54a2f3ddf6bea75eaab55b04c",
+        "Step1X-3D-Geometry-1300m/visual_encoder/config.json": "git:daf3fc91afc738206efa0ef001fd1fee4a49638f",
+        "Step1X-3D-Geometry-1300m/visual_encoder/diffusion_pytorch_model.safetensors": "sha256:c07f8abe3af5db214e3341c9f23fb2351cb15591afdae0da8e835dfabc42e850",
+    }),
     "briaai/RMBG-1.4": ("2ceba5a5efaec153162aedea169f76caf9b46cf8", {
         "config.json": "git:a587b1fea5d4c20cc7be9ce8790300e414ebed9d",
         "model.safetensors": "sha256:46ef7fe46f2ae284d8f1aaa24bfa5fca5ef25a34e2c7caa890a0029eb100e87f",
@@ -130,6 +142,10 @@ PINS = {  # made by pins.mjs
     "facebook/dino-vitb16": ("f205d5d8e640a89a2b8ef0369670dfc37cc07fc2", {
         "config.json": "git:77374d76174bf4b940cc485b61568ff27fcbbc0d",
         "preprocessor_config.json": "git:f1af49d6475dc195b4fd213692eefd721389283a",
+    }),
+    "facebook/dinov2-with-registers-large": ("e4c89a4e05589de9b3e188688a303d0f3c04d0f3", {
+        "config.json": "git:dc71d43dde3e05bd955efcfff5ae298feddbefce",
+        "preprocessor_config.json": "git:ff5b47c2edcd1d3556d63c01a65d93b58b9efce1",
     }),
     "facebook/map-anything-apache": ("00f9c245bbcb60522d1ed7f9e9d88462c6e3f38a", {
         ".gitattributes": "git:a6344aac8c09253b3b630fb776ae94478aa0275b",
@@ -502,6 +518,81 @@ def partcrafter(a, clock):
     clock.mark("export")
 
 
+def near_surface(torch, ask, cells, reach, step=3):
+    """What `ask` says at every point of a cube from -reach to reach, `cells` to a side: asked at each `step`-th
+    point, then again only where the surface may pass. Between the rest it is drawn straight."""
+    from torch.nn import functional as F
+    few, size = cells // step, 2 * reach
+    cells = few * step
+    every = torch.arange(few + 1)
+    rough = ask(torch.cartesian_prod(every, every, every) * (size / few) - reach).reshape(1, 1, few + 1, few + 1, few + 1)
+    # where the values around change by as much as they are from the surface, it may pass unseen: a wall thinner than a step.
+    # Around, for in the very cell of such a wall both sides may read the same
+    change = F.max_pool3d(F.max_pool3d(rough, 2, 1) + F.max_pool3d(-rough, 2, 1), 3, 1, 1)
+    crossed = (-F.max_pool3d(-rough.abs(), 2, 1) <= change)[0, 0]
+    whole = F.interpolate(rough, size=cells + 1, mode="trilinear", align_corners=True)[0, 0]
+    cell = (torch.arange(cells + 1) // step).clamp(max=few - 1)
+    near = crossed[cell][:, cell][:, :, cell].nonzero(as_tuple=True)
+    whole[near] = ask(torch.stack(near, 1) * (size / cells) - reach)
+    return whole
+
+
+STEP1X = "Step1X-3D-Geometry-1300m"  # the shape alone: its colours need 27 GB on the card
+
+
+def step1x_code():
+    """Step1X-3D's classes, without what only training or a caption needs, and without volume_decoders.py: that one file of
+    an Apache 2.0 repository carries Tencent's non-commercial license. `near_surface` does its work here."""
+    quiet = types.SimpleNamespace(rank_zero_debug=lambda *_, **__: None, rank_zero_info=lambda *_, **__: None, rank_zero_only=lambda f: f)
+    stand_ins = {"pytorch_lightning": types.ModuleType("pytorch_lightning"), "pytorch_lightning.utilities": types.ModuleType("utilities"),
+                 "pytorch_lightning.utilities.rank_zero": quiet,
+                 "step1x3d_geometry.data": types.ModuleType("data"), "step1x3d_geometry.systems": types.ModuleType("systems"),
+                 "step1x3d_geometry.models.conditional_encoders.t5_encoder": types.SimpleNamespace(T5Encoder=None),
+                 "step1x3d_geometry.models.autoencoders.volume_decoders": types.SimpleNamespace(HierarchicalVolumeDecoder=object, VanillaVolumeDecoder=object)}
+    sys.modules.update(stand_ins)
+    from step1x3d_geometry.models.pipelines.pipeline import Step1X3DGeometryPipeline
+    from step1x3d_geometry.models.conditional_encoders.dinov2_with_registers import modeling_dinov2_with_registers as encoder
+    # random values before the real ones are read over them: written for older libraries, it stops on ours
+    encoder.Dinov2WithRegistersPreTrainedModel._init_weights = lambda *_: None
+    Step1X3DGeometryPipeline.check_inputs = lambda *_, **__: None  # it turns away the opened picture it is written to take
+    # it calls these two past the hooks that would bring them to the card, and both are small: they stay on it
+    Step1X3DGeometryPipeline._exclude_from_cpu_offload = ["visual_encoder", "vae"]
+    return Step1X3DGeometryPipeline
+
+
+def step1x(a, clock):
+    """One picture to one closed shape, with no colour (the first stage of Step1X-3D)."""
+    sys.path.insert(0, a.repo)
+    if a.prefetch:
+        fetch("stepfun-ai/Step1X-3D", [f"{STEP1X}/*"])
+        fetch("facebook/dinov2-with-registers-large", ["*.json"])  # its picture encoder's config
+        return
+    import numpy as np
+    import torch
+    import trimesh
+    from huggingface_hub import snapshot_download
+    from PIL import Image
+    from skimage import measure
+
+    pipe = in_one_precision(torch, step1x_code(), str(Path(snapshot_download("stepfun-ai/Step1X-3D")) / STEP1X), a.device)
+    pipe.vae.float()  # half precision is too coarse for where a point is
+    # layer by layer whichever step of the ladder it is: 2 GB on the card in 85 s, and its one big stage moved whole took 4.5
+    place(pipe, "none" if a.offload == "none" else "sequential", a.device)
+    free(torch, a.device)
+    clock.mark("load")
+    picture = Image.open(a.image).convert("RGBA")
+    picture.putpixel((0, 0), (255, 255, 255, 0))  # with no clear pixel at all it would cut the background once more, with a model of its own
+    with torch.no_grad():
+        latents = pipe(picture, generator=torch.Generator().manual_seed(a.seed), num_inference_steps=50, guidance_scale=7.5, output_type="latent").mesh
+        shape = pipe.vae.decode(latents.float())
+        at_once = 10000 if tight(a) else 65536
+        values = near_surface(torch, lambda points: torch.cat([pipe.vae.query(p[None].to(shape), shape)[0, :, 0].cpu() for p in points.split(at_once)]), 384, 1.05)
+    clock.mark("generate")
+    points, faces, _, _ = measure.marching_cubes(values.numpy(), 0)
+    trimesh.Trimesh(points * (2.1 / (len(values) - 1)) - 1.05, faces[:, ::-1]).export(a.out)
+    clock.mark("export")
+
+
 def triposr(a, clock):
     """Deterministic (no sampling), so --seed does not apply. Mirrors upstream run.py."""
     sys.path.insert(0, a.repo)
@@ -781,7 +872,7 @@ def check(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("model", choices=["hunyuan", "triposg", "partcrafter", "triposr", "cut", "photos"])
+    ap.add_argument("model", choices=["hunyuan", "triposg", "partcrafter", "step1x", "triposr", "cut", "photos"])
     ap.add_argument("--variant", default="", help="which weights of the family")
     ap.add_argument("--repo", required=True)
     ap.add_argument("--check", action="store_true", help="only test that torch works on --device")
@@ -801,7 +892,7 @@ def main():
     if not a.prefetch:
         cap_vram(a.vram_cap_gb)
     clock = Clock()
-    {"hunyuan": hunyuan, "triposg": triposg, "partcrafter": partcrafter, "triposr": triposr, "cut": cut, "photos": photos}[a.model](a, clock)
+    {"hunyuan": hunyuan, "triposg": triposg, "partcrafter": partcrafter, "step1x": step1x, "triposr": triposr, "cut": cut, "photos": photos}[a.model](a, clock)
     if a.prefetch:
         return
     import torch

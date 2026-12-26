@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classify, fit, formatAmount, formatSpeed, modelFile, formatRange, formatTime, isMature, recommend, type HfModel, type Model, type Report, installProgress, installsShare, onDisk, withSpeed } from './catalog';
+import { classify, fit, formatAmount, formatSpeed, modelFile, formatRange, formatTime, isMature, knownPack, recommend, type HfModel, type Model, type Report, installProgress, installsShare, onDisk, withSpeed } from './catalog';
 import { bench, model, nvidia, pc, target } from './catalog.fixtures';
 
 describe('how much of a download is done', () => {
@@ -216,6 +216,13 @@ describe('times', () => {
 });
 
 describe('Hugging Face', () => {
+	it('knows the repository of every model it comes with', async () => {
+		const catalog = (await import('../../src-tauri/catalog.json')).default as unknown as { models: Model[] };
+		const repo = (m: Model) => m.source_url.match(/^https:\/\/huggingface\.co\/([^/]+\/[^/]+)$/)?.[1];
+		const strangers = catalog.models.filter((m) => m.kind !== 'text' && repo(m) && knownPack(repo(m)!) !== m.id);
+		expect(strangers.map((m) => m.id)).toEqual([]);
+	});
+
 	const hf = (m: Partial<HfModel>): HfModel => ({ id: 'a/b', downloads: 0, likes: 0, task: '', tags: [], gated: false, files: [], updated: '', ...m });
 
 	it('tells what can run from what only downloads', () => {
