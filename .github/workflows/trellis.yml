@@ -78,8 +78,8 @@ jobs:
         if: runner.os == 'Windows'
         with:
           vulkan_version: 1.4.309.0
-          install_runtime: true
-          cache: true
+          install_runtime: true  # its vulkan-1.dll goes into Windows itself, which a cache would not bring back
+          cache: false
 
       # Static: one program with nothing of ours to find beside it.
       - name: Build
@@ -152,6 +152,7 @@ jobs:
               if grep -iE 'vcruntime|msvcp|vcomp|libwebp|ggml' ../t; then echo 'needs a file that Windows does not have'; exit 1; fi ;;
           esac
           "./${{ matrix.exe }}" --help > ../t 2>&1 || true
+          head -5 ../t
           for flag in --require-gpu --box-uv --coarse-mesh; do grep -q -- "$flag" ../t; done
           "./${{ matrix.exe }}" --shape-steps > ../t 2>&1 || true
           grep -q -- '--shape-steps needs a value' ../t
