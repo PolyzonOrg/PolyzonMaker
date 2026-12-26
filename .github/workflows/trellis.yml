@@ -5,9 +5,7 @@
 # the app takes them from wherever catalog.json points, checked by their sha256.
 name: trellis.cpp
 
-on:
-  workflow_dispatch:
-  push: { branches: [trellis-091] } # only until this file is on main
+on: workflow_dispatch
 
 permissions:
   contents: read

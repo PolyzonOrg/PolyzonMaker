@@ -467,6 +467,160 @@
 			]
 		},
 		{
+			"id": "direct3d-v3",
+			"name": "Direct3D-V3",
+			"kind": "3d",
+			"quality": 4,
+			"summary": {
+				"en": "Fine relief the others blur: scales, bumps, folds. Takes several minutes.",
+				"ru": "Мелкий рельеф, который другие размывают: чешуя, пупырышки, складки. Работает несколько минут."
+			},
+			"publisher": "DreamTech, Nanjing University, trellis.cpp by Piotr Wilkin",
+			"license": "MIT, DINOv3 terms",
+			"license_url": "https://huggingface.co/wushuang98/Direct3D-V3-1.1",
+			"source_url": "https://huggingface.co/ilintar/direct3d-v3-gguf",
+			"regions_excluded": [],
+			"presets": [
+				{
+					"id": "512",
+					"args": [
+						"--model",
+						"direct3d",
+						"--res",
+						"512",
+						"--faces",
+						"500000"
+					],
+					"time_factor": 1,
+					"vram_factor": 1
+				}
+			],
+			"runtime": {
+				"type": "native",
+				"exe": "trellis-cli",
+				"archives": {
+					"windows-vulkan": [
+						{
+							"url": "https://github.com/PolyzonOrg/maker-engines/releases/download/trellis.cpp-v0.9.1/trellis-vulkan-windows-x64.zip",
+							"size": 13338212,
+							"sha256": "9e80fa5b240aab41e7e84c36d2f0d27d71c53316e7301a2c42ecf9fca7b42107"
+						}
+					],
+					"linux-vulkan": [
+						{
+							"url": "https://github.com/PolyzonOrg/maker-engines/releases/download/trellis.cpp-v0.9.1/trellis-vulkan-linux-x64.tar.gz",
+							"size": 14876797,
+							"sha256": "c52fd1a854e436d7b7a76be4bcddebfbf1f1f53e8df12ea6c01731a0ffdf515a"
+						}
+					],
+					"macos-metal": [
+						{
+							"url": "https://github.com/PolyzonOrg/maker-engines/releases/download/trellis.cpp-v0.9.1/trellis-metal-macos-arm64.tar.gz",
+							"size": 1911786,
+							"sha256": "752f3c56104d1a17b844ea793c9310f9c88420c19e4a2e112c1ba18d1be5d776"
+						}
+					]
+				},
+				"weights": [
+					{
+						"url": "https://huggingface.co/ilintar/trellis2-gguf/resolve/b351a711f70feb136c98297c501a69b28586e594/q4/birefnet.gguf",
+						"sha256": "10c5dd4dcac904cf81c9a16180eb66f167dd52ab55867f54a44567b0b2babbc1",
+						"size": 882749024,
+						"name": "birefnet.gguf"
+					},
+					{
+						"url": "https://huggingface.co/ilintar/trellis2-gguf/resolve/b351a711f70feb136c98297c501a69b28586e594/q4/dinov3.gguf",
+						"sha256": "6473cf96fd275bf84f5cc0556975a2abaa10b641e4a07101dcad561df1917ef2",
+						"size": 172662976,
+						"name": "dinov3.gguf"
+					},
+					{
+						"url": "https://huggingface.co/ilintar/trellis2-gguf/resolve/b351a711f70feb136c98297c501a69b28586e594/q4/ss_flow.gguf",
+						"sha256": "a43c6393ee4a763a03e382de750d4f62752bacf969940442fd856230e62b88c2",
+						"size": 730496672,
+						"name": "ss_flow.gguf"
+					},
+					{
+						"url": "https://huggingface.co/ilintar/trellis2-gguf/resolve/b351a711f70feb136c98297c501a69b28586e594/q4/ss_dec.gguf",
+						"sha256": "2790b5eecb261cc877d9bf175ce2bd6dd48cd65be8c042c5f5bc023dfca01cf7",
+						"size": 147379392,
+						"name": "ss_dec.gguf"
+					},
+					{
+						"url": "https://huggingface.co/ilintar/trellis2-gguf/resolve/b351a711f70feb136c98297c501a69b28586e594/q4/shape_flow_512.gguf",
+						"sha256": "de7b87a92280035258c94314258e3b8314de39e5f001eac1ada0b4087785fb63",
+						"size": 730520576,
+						"name": "shape_flow_512.gguf"
+					},
+					{
+						"url": "https://huggingface.co/ilintar/trellis2-gguf/resolve/b351a711f70feb136c98297c501a69b28586e594/q4/shape_dec.gguf",
+						"sha256": "79a52ddfed3454f724683940c11cfbfcf76c427ab3b7fdeb4c3cfc6d26647de4",
+						"size": 845423552,
+						"name": "shape_dec.gguf"
+					},
+					{
+						"url": "https://huggingface.co/ilintar/trellis2-gguf/resolve/b351a711f70feb136c98297c501a69b28586e594/q4/tex_flow_512.gguf",
+						"sha256": "fff7bca6418ad607b8b9ff24034ff63f591d0a9b72f308960bffd6f5cd17390b",
+						"size": 730548224,
+						"name": "tex_flow_512.gguf"
+					},
+					{
+						"url": "https://huggingface.co/ilintar/trellis2-gguf/resolve/b351a711f70feb136c98297c501a69b28586e594/q4/tex_dec.gguf",
+						"sha256": "20b208e402db907c6800dd4ad486a0d6e927e4511a6ff87fb51049794988927b",
+						"size": 845414272,
+						"name": "tex_dec.gguf"
+					},
+					{
+						"url": "https://huggingface.co/ilintar/trellis2-gguf/resolve/b351a711f70feb136c98297c501a69b28586e594/shape_enc.gguf",
+						"sha256": "12537fb8dfb976a557d7b07cd4be3d058af6b9bdf9f89a363d01a771e50bb528",
+						"size": 709034016,
+						"name": "shape_enc.gguf"
+					},
+					{
+						"url": "https://huggingface.co/ilintar/direct3d-v3-gguf/resolve/0098c0afd52522f233791882be67ba3f76dbeade/dinov3_vithplus.gguf",
+						"sha256": "9f20ac63e3f7f2b4cdbb4bfa4af3e431e8301a87da0bfbeeeab709fac1b79546",
+						"size": 1682365792,
+						"name": "dinov3_vithplus.gguf"
+					},
+					{
+						"url": "https://huggingface.co/ilintar/direct3d-v3-gguf/resolve/0098c0afd52522f233791882be67ba3f76dbeade/d3dv3_512.gguf",
+						"sha256": "ac06dc41d858fdb7715148482d856b3d9fabcc4d8c9d484babaf7ea6b2d23454",
+						"size": 3043352992,
+						"name": "d3dv3_512.gguf"
+					}
+				]
+			},
+			"targets": [
+				{
+					"os": "windows",
+					"device": "vulkan",
+					"status": "experimental",
+					"ref_seconds": 260,
+					"min_vram_mb": 6000,
+					"min_ram_mb": 8000,
+					"disk_gb": 11
+				},
+				{
+					"os": "linux",
+					"device": "vulkan",
+					"status": "tested",
+					"ref_seconds": 260,
+					"min_vram_mb": 6000,
+					"min_ram_mb": 8000,
+					"disk_gb": 11
+				},
+				{
+					"os": "macos",
+					"device": "metal",
+					"status": "experimental",
+					"ref_seconds": 1600,
+					"min_vram_mb": 10000,
+					"min_ram_mb": 16000,
+					"disk_gb": 11
+				}
+			]
+		},
+		{
 			"id": "hunyuan-mini",
 			"name": "Hunyuan3D-2 mini Turbo",
 			"kind": "3d",
