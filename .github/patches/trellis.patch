@@ -10,6 +10,20 @@ index 2d794cc..853143f 100644
      bool voxply = false;        // dump out/myvox.ply              (debug)
      bool dump_slat = false;     // dump /tmp/hr_slat.bin           (debug)
      bool dump_bg = false;       // also write the bg-removal cutout as <out>_cutout.png
+diff --git a/src/direct3d_geom.cpp b/src/direct3d_geom.cpp
+index f017ebf..832ada5 100644
+--- a/src/direct3d_geom.cpp
++++ b/src/direct3d_geom.cpp
+@@ -164,7 +164,8 @@ std::vector<std::array<int, 3>> d3d_mesh_patches(const Mesh& coarse, int resolut
+         if ((int)coords.size() <= max_tokens) return coords;
+         if (scale < 1.0f / (float)(resolution - 1))
+             throw std::runtime_error("d3d_mesh_patches: cannot fit mesh within max_tokens");
+-        scale *= 0.99f;
++        // patches grow with the square of the scale: jump there, then by the old 1% steps
++        scale *= std::min(0.99f, std::sqrt((float)max_tokens / (float)coords.size()));
+     }
+ }
+ 
 diff --git a/src/trellis_args.cpp b/src/trellis_args.cpp
 index 77dc558..da9a7a1 100644
 --- a/src/trellis_args.cpp

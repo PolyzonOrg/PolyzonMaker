@@ -63,7 +63,7 @@ jobs:
           test "$(git -C src/thirdparty/ggml rev-parse HEAD)" = "$GGML_COMMIT"
           test "$(git -C webp rev-parse HEAD)" = "$WEBP_COMMIT"
           test -z "$(git -C src status --porcelain)"
-          git -C src apply --ignore-whitespace ../ours/.github/patches/trellis-shape-steps.patch
+          git -C src apply --ignore-whitespace ../ours/.github/patches/trellis.patch
 
       # the tools and the Vulkan SDK upstream builds with
       - uses: seanmiddleditch/gha-setup-ninja@v5
@@ -116,8 +116,8 @@ jobs:
           cp webp/PATENTS dist/licenses/libwebp-PATENTS
           head -30 src/thirdparty/xatlas/xatlas.h > dist/licenses/xatlas-LICENSE  # its notice lives in the source
           grep -q 'Copyright NVIDIA' dist/licenses/xatlas-LICENSE
-          cp ours/.github/patches/trellis-shape-steps.patch dist/
-          printf 'trellis.cpp v0.9.1 %s (ggml %s, libwebp %s) with trellis-shape-steps.patch\nhttps://github.com/pwilkin/trellis.cpp\n' \
+          cp ours/.github/patches/trellis.patch dist/
+          printf 'trellis.cpp v0.9.1 %s (ggml %s, libwebp %s) with trellis.patch\nhttps://github.com/pwilkin/trellis.cpp\n' \
             "$TRELLIS_COMMIT" "$GGML_COMMIT" "$WEBP_COMMIT" > dist/BUILD.txt
           case '${{ matrix.asset }}' in
             *.zip) (cd dist && 7z a -tzip -mx=9 '../${{ matrix.asset }}' . > /dev/null) ;;
