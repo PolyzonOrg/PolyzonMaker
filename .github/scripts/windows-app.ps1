@@ -56,7 +56,7 @@ Step 'start' {
     $said
 }
 Step "update itself to $latest" {
-    if ($latest -eq $script:version) { return 'nothing newer' }
+    if ([version]$latest -le [version]$script:version) { return "nothing newer than $script:version" }
     Start-Sleep 60 # it looks 3 s after the start and fetches 14 MB
     # with the tray, closing puts the window away, and a waiting update goes in while it is away
     (Get-Process polyzon-maker | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).CloseMainWindow() | Out-Null
