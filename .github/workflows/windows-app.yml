@@ -48,6 +48,14 @@ jobs:
           Copy-Item apps/desktop/public/examples/kitten.webp picture.webp
           .github/scripts/windows-app.ps1 -From $env:FROM -Model $env:MODEL
 
+      # past the whole check: a release signs this very file with the update key, on the maintainers' machine
+      - uses: actions/upload-artifact@v4
+        if: inputs.from == 'this'
+        with:
+          name: polyzon-maker-windows
+          retention-days: 7
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
