@@ -1,0 +1,169 @@
+# trellis.cpp for every system the program runs on, built by hand only (Actions → trellis.cpp → Run workflow). Upstream
+# has published nothing newer than v0.8.1, for Windows and Linux only; its source has Direct3D-V3 since v0.9.1. This builds
+# one pinned commit with our patch and packs trellis-cli in one flat folder, the program at its top. Vulkan on Windows and
+# Linux runs on every maker's card, Metal on Apple silicon. Nothing is published: the archives stay here as artifacts, and
+# the app takes them from wherever catalog.json points, checked by their sha256.
+name: trellis.cpp
+
+on:
+  workflow_dispatch:
+  push: { branches: [trellis-091] } # only until this file is on main
+
+permissions:
+  contents: read
+
+env:
+  # "release: v0.9.1 — Direct3D-V3, …", untagged; the ggml submodule is the one that commit records
+  TRELLIS_COMMIT: 6b9d57fb556641497e5b1e09a4b6b021e9c551c5
+  GGML_COMMIT: f8697b33795db2ee6a2569b40853ca6aaa69f9b9
+  # trellis.cpp fetches libwebp's v1.5.0 tag at configure time with no hash; this is that tag's commit
+  WEBP_COMMIT: a4d7a715337ded4451fec90ff8ce79728e04126c
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # GGML_NATIVE off: the code is for every computer of the kind and not for whichever chip this runner has, so the
+          # x64 ones name what a processor since 2013 has. OpenMP off where its library would have to come along.
+          - { runner: ubuntu-22.04, asset: trellis-vulkan-linux-x64.tar.gz, exe: trellis-cli, flags: -DGGML_VULKAN=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON }
+          - { runner: windows-2022, asset: trellis-vulkan-windows-x64.zip, exe: trellis-cli.exe, flags: -DGGML_VULKAN=ON -DGGML_OPENMP=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON }
+          - { runner: macos-latest, asset: trellis-metal-macos-arm64.tar.gz, exe: trellis-cli, flags: -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_OPENMP=OFF -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ours
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: pwilkin/trellis.cpp
+          ref: ${{ env.TRELLIS_COMMIT }}
+          submodules: recursive
+          path: src
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: webmproject/libwebp
+          ref: ${{ env.WEBP_COMMIT }}
+          path: webp
+          persist-credentials: false
+
+      - name: The source is the pinned one, and our patch goes on it
+        run: |
+          test "$(git -C src rev-parse HEAD)" = "$TRELLIS_COMMIT"
+          test "$(git -C src/thirdparty/ggml rev-parse HEAD)" = "$GGML_COMMIT"
+          test "$(git -C webp rev-parse HEAD)" = "$WEBP_COMMIT"
+          test -z "$(git -C src status --porcelain)"
+          git -C src apply --ignore-whitespace ../ours/.github/patches/trellis-shape-steps.patch
+
+      # the tools and the Vulkan SDK upstream builds with
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - uses: humbletim/install-vulkan-sdk@v1.2
+        if: runner.os == 'Linux'
+        with:
+          version: 1.4.309.0
+          cache: true
+      - uses: jakoch/install-vulkan-sdk-action@v1
+        if: runner.os == 'Windows'
+        with:
+          vulkan_version: 1.4.309.0
+          install_runtime: true
+          cache: true
+
+      # Static: one program with nothing of ours to find beside it.
+      - name: Build
+        run: |
+          webp=$PWD/webp
+          if [ "$RUNNER_OS" = Windows ]; then
+            here=$(cygpath -m "$PWD") webp=$here/webp
+            git clone -q --depth 1 --branch vulkan-sdk-1.4.309.0 https://github.com/KhronosGroup/SPIRV-Headers
+            cmake -S SPIRV-Headers -B spirv -G Ninja -DCMAKE_INSTALL_PREFIX="$here/spirv-out"
+            cmake --build spirv --target install
+            extra="-DCMAKE_PREFIX_PATH=$here/spirv-out -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"
+          fi
+          cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF ${{ matrix.flags }} \
+            -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_SOURCE_DIR_LIBWEBP="$webp" $extra 2>&1 | tee configure.log
+          grep -Eq 'trellis.cpp: (Vulkan|Metal) backend enabled' configure.log
+          grep -q 'trellis.cpp: WebP texture encoding enabled' configure.log  # as in the upstream archives
+          cmake --build build --target trellis-cli
+
+      - name: Pack
+        run: |
+          mkdir -p dist/licenses
+          cp "$(find build -name '${{ matrix.exe }}' -type f | head -1)" dist/
+          case "$RUNNER_OS" in
+            macOS) codesign --force --sign - dist/trellis-cli ;;
+            Linux) strip dist/trellis-cli ;;
+          esac
+          cp src/LICENSE dist/LICENSE
+          for d in src/thirdparty/*/; do
+            for f in "$d"LICENSE* "$d"COPYING*; do
+              if [ -f "$f" ]; then cp "$f" "dist/licenses/$(basename "$d")-$(basename "$f")"; fi
+            done
+          done
+          cp webp/COPYING dist/licenses/libwebp-COPYING
+          cp webp/PATENTS dist/licenses/libwebp-PATENTS
+          head -30 src/thirdparty/xatlas/xatlas.h > dist/licenses/xatlas-LICENSE  # its notice lives in the source
+          grep -q 'Copyright NVIDIA' dist/licenses/xatlas-LICENSE
+          cp ours/.github/patches/trellis-shape-steps.patch dist/
+          printf 'trellis.cpp v0.9.1 %s (ggml %s, libwebp %s) with trellis-shape-steps.patch\nhttps://github.com/pwilkin/trellis.cpp\n' \
+            "$TRELLIS_COMMIT" "$GGML_COMMIT" "$WEBP_COMMIT" > dist/BUILD.txt
+          case '${{ matrix.asset }}' in
+            *.zip) (cd dist && 7z a -tzip -mx=9 '../${{ matrix.asset }}' . > /dev/null) ;;
+            *) COPYFILE_DISABLE=1 tar -C dist -czf '${{ matrix.asset }}' . ;;
+          esac
+
+      # What a computer that never saw this runner gets: the archive opened in an empty folder, the build folder gone.
+      # (`! a | b` never stops a bash -e script, hence the ifs; a grep -q that stops early breaks a pipe under pipefail.)
+      - name: Check what was packed
+        run: |
+          rm -rf build && mkdir unpacked && cd unpacked
+          case '${{ matrix.asset }}' in *.zip) 7z x '../${{ matrix.asset }}' > /dev/null ;; *) tar -xzf '../${{ matrix.asset }}' ;; esac
+          find . -type f
+          if find . -name '._*' | grep .; then echo 'macOS metadata got into the archive'; exit 1; fi
+          case "$RUNNER_OS" in
+            macOS)
+              test "$(lipo -archs trellis-cli)" = arm64
+              if otool -L trellis-cli | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
+                echo 'needs a library that is not part of macOS'; exit 1
+              fi
+              vtool -show-build trellis-cli > ../t && grep -Eq 'minos[[:space:]]+13\.3$' ../t
+              nm trellis-cli > ../t && grep -q ggml_backend_metal_reg ../t
+              otool -l trellis-cli > ../t && grep -q 'sectname __ggml_metallib' ../t
+              codesign --verify --strict --verbose=2 trellis-cli ;;
+            Linux)
+              ldd trellis-cli
+              if ldd trellis-cli | grep -Ev 'linux-vdso|ld-linux|lib(vulkan|gomp|stdc\+\+|m|gcc_s|c|pthread|dl)\.so'; then
+                echo 'needs a library people may not have'; exit 1
+              fi ;;
+            Windows)
+              dumpbin -nologo -dependents trellis-cli.exe > ../t && cat ../t
+              if grep -iE 'vcruntime|msvcp|vcomp|libwebp|ggml' ../t; then echo 'needs a file that Windows does not have'; exit 1; fi ;;
+          esac
+          "./${{ matrix.exe }}" --help > ../t 2>&1 || true
+          for flag in --require-gpu --box-uv --coarse-mesh; do grep -q -- "$flag" ../t; done
+          "./${{ matrix.exe }}" --shape-steps > ../t 2>&1 || true
+          grep -q -- '--shape-steps needs a value' ../t
+          cd ..
+          node -e '
+            const f = process.argv[1], b = require("fs").readFileSync(f);
+            console.log(f, "sha256", require("crypto").createHash("sha256").update(b).digest("hex"), "size", b.length)
+          ' '${{ matrix.asset }}' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          retention-days: 30
+          compression-level: 0
+          path: ${{ matrix.asset }}
