@@ -92,6 +92,7 @@ The program downloads model weights from their authors on Hugging Face only when
 | --- | --- | --- |
 | TRELLIS.2 (through trellis.cpp) | a 3D model from a photo | MIT, DINOv3 terms |
 | Pixal3D | a 3D model from a photo | MIT, DINOv3 terms |
+| Direct3D-V3 (through trellis.cpp) | a 3D model from a photo, with the finest relief | MIT, DINOv3 terms |
 | Hunyuan3D-2 mini Turbo, 2, 2.1, 2mv | a 3D model from a photo or several | Tencent Hunyuan Community: not offered in the EU, the UK and South Korea |
 | TripoSG, TripoSR | a 3D model from a photo | MIT |
 | Step1X-3D | the shape alone from a photo, without colour | Apache-2.0 |
