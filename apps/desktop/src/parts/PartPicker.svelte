@@ -1,5 +1,6 @@
 <script lang="ts">
-	/** The photo with a numbered dot on each part to make: a click puts one, a click on a dot takes it away. */
+	/** The photo with a numbered dot on each part to make: a click puts one, a click on a dot takes it away.
+	 *  A dot has no tooltip: the pointer is on it right after the click, and it would cover the parts still to mark. */
 	import { t } from '../lib/i18n.svelte';
 	import { MOST_PLACES, nudge, partColour, put, type Place } from '../lib/points';
 
@@ -26,15 +27,13 @@
 	<button class="sheet" aria-label={t('create.point')} aria-disabled={places.length >= MOST_PLACES} onclick={point}><img {src} alt="" draggable="false" /></button>
 	{#each places as [x, y], i (i)}
 		{@const colour = partColour(i)}
-		{@const label = t('create.pointAt', { n: i + 1 })}
 		<button
 			class="dot"
 			style:left="{x * 100}%"
 			style:top="{y * 100}%"
 			style:background={colour.fill}
 			style:color={colour.ink}
-			aria-label={label}
-			title={label}
+			aria-label={t('create.pointAt', { n: i + 1 })}
 			onclick={() => (places = places.filter((_, k) => k !== i))}
 			onkeydown={(e) => move(e, i)}>{i + 1}</button
 		>

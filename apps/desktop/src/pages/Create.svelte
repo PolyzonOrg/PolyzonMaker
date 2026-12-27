@@ -231,9 +231,10 @@
 							{/each}
 						</div>
 					{/if}
-					{#if points}
+					{#if model?.points && file}
+						<!-- there before the first dot too: a row that came with it would move the photo under the pointer -->
 						<span class="faint">{t('create.pointed', { n: app.draft.places.length })}</span>
-						<button class="btn small ghost" onclick={() => (app.draft.places = [])}>{t('create.unpoint')}</button>
+						<button class="btn small ghost" disabled={!points} onclick={() => (app.draft.places = [])}>{t('create.unpoint')}</button>
 					{/if}
 					{#if estimate?.seconds}
 						<span class="faint when">{t(estimate.band === 'night' ? 'create.timeNight' : 'create.time', { time: formatRange(estimate.seconds, lang.value) })}</span>
