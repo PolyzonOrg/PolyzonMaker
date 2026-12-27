@@ -88,6 +88,7 @@ xattr -dr com.apple.quarantine "/Applications/Polyzon Maker.app"
 | --- | --- | --- |
 | TRELLIS.2 (через trellis.cpp) | 3D-модель по фото | MIT и условия DINOv3 |
 | Pixal3D | 3D-модель по фото | MIT и условия DINOv3 |
+| Direct3D-V3 (через trellis.cpp) | 3D-модель по фото с самым мелким рельефом | MIT и условия DINOv3 |
 | Hunyuan3D-2 mini Turbo, 2, 2.1, 2mv | 3D-модель по одному или нескольким фото | Tencent Hunyuan Community: недоступна в ЕС, Великобритании и Южной Корее |
 | TripoSG, TripoSR | 3D-модель по фото | MIT |
 | Step1X-3D | только форма по фото, без цвета | Apache-2.0 |

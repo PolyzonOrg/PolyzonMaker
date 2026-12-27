@@ -1,0 +1,60 @@
+diff --git a/include/trellis_args.h b/include/trellis_args.h
+index 2d794cc..853143f 100644
+--- a/include/trellis_args.h
++++ b/include/trellis_args.h
+@@ -97,6 +97,7 @@ struct TrellisParams {
+     bool require_gpu = false;   // refuse CPU fallback if no GPU is usable
+     float gss = 7.5f;           // sparse-structure guidance strength
+     float gsh = 7.5f;           // shape-SLAT guidance strength
++    int  shape_steps = 0;       // shape-SLAT flow steps; 0 = same as steps (distilled shape flows want 4)
+     bool voxply = false;        // dump out/myvox.ply              (debug)
+     bool dump_slat = false;     // dump /tmp/hr_slat.bin           (debug)
+     bool dump_bg = false;       // also write the bg-removal cutout as <out>_cutout.png
+diff --git a/src/direct3d_geom.cpp b/src/direct3d_geom.cpp
+index f017ebf..832ada5 100644
+--- a/src/direct3d_geom.cpp
++++ b/src/direct3d_geom.cpp
+@@ -164,7 +164,8 @@ std::vector<std::array<int, 3>> d3d_mesh_patches(const Mesh& coarse, int resolut
+         if ((int)coords.size() <= max_tokens) return coords;
+         if (scale < 1.0f / (float)(resolution - 1))
+             throw std::runtime_error("d3d_mesh_patches: cannot fit mesh within max_tokens");
+-        scale *= 0.99f;
++        // patches grow with the square of the scale: jump there, then by the old 1% steps
++        scale *= std::min(0.99f, std::sqrt((float)max_tokens / (float)coords.size()));
+     }
+ }
+ 
+diff --git a/src/trellis_args.cpp b/src/trellis_args.cpp
+index 77dc558..da9a7a1 100644
+--- a/src/trellis_args.cpp
++++ b/src/trellis_args.cpp
+@@ -419,6 +419,7 @@ bool parse_args(int argc, char** argv, TrellisParams& p) {
+         else if (a == "--require-gpu")          { p.require_gpu = true; }
+         else if (a == "--threads")              { const char* v = need(a.c_str()); if (!v) return false; p.threads = atoi(v); }
+         else if (a == "--gss")                  { const char* v = need(a.c_str()); if (!v) return false; p.gss = (float)atof(v); }
++        else if (a == "--shape-steps")          { const char* v = need(a.c_str()); if (!v) return false; p.shape_steps = atoi(v); }
+         else if (a == "--gsh")                  { const char* v = need(a.c_str()); if (!v) return false; p.gsh = (float)atof(v); }
+         else if (a == "--host")                 { const char* v = need(a.c_str()); if (!v) return false; p.host = v; }
+         else if (a == "--port")                 { const char* v = need(a.c_str()); if (!v) return false; p.port = atoi(v); }
+diff --git a/src/trellis_cli.cpp b/src/trellis_cli.cpp
+index bd31aa7..9ad3920 100644
+--- a/src/trellis_cli.cpp
++++ b/src/trellis_cli.cpp
+@@ -717,7 +717,7 @@ static int run_direct3d_pipeline(const trellis::TrellisParams& cfg,
+             trellis::DiTParams p; p.in_ch = 32; p.out_ch = 32; p.d_cond = 1024; p.cast_f32 = F32;
+             trellis::DitRunner* run = trellis::make_sparse_runner(m, p, coords, Lc);
+             trellis::FlowFwd fwd = [&](const vector<float>& x, float ts, const trellis::FlowCond& c) { return run->forward(x, ts, c); };
+-            trellis::SamplerParams sp; sp.steps = (cfg.steps > 0 ? cfg.steps : 12); sp.guidance_strength = cfg.gsh; sp.guidance_rescale = 0.5f; sp.gi0 = 0.6f; sp.gi1 = 1.0f; sp.rescale_t = 3.0f;
++            trellis::SamplerParams sp; sp.steps = cfg.shape_steps > 0 ? cfg.shape_steps : (cfg.steps > 0 ? cfg.steps : 12); sp.guidance_strength = cfg.gsh; sp.guidance_rescale = 0.5f; sp.gi0 = 0.6f; sp.gi1 = 1.0f; sp.rescale_t = 3.0f;
+             vector<float> sn = trellis::sample_flow(fwd, noise((size_t)32 * n),
+                                                     trellis::FlowCond(cond.data()), trellis::FlowCond(neg.data()), sp);
+             delete run; m.free();
+@@ -1419,7 +1419,7 @@ int trellis_run(const trellis::TrellisParams& cfg) {
+         if (pix) pc = build_proj(grid_res, S, naf_out, p.proj_ch, &cds);
+         trellis::DitRunner* run = trellis::make_sparse_runner(m, p, cds, lc);
+         trellis::FlowFwd fwd = [&](const vector<float>& x, float ts, const trellis::FlowCond& c){ return run->forward(x, ts, c); };
+-        trellis::SamplerParams sp; sp.steps=(cfg.steps>0?cfg.steps:12); sp.guidance_strength=cfg.gsh; sp.guidance_rescale=0.5f; sp.gi0=0.6f; sp.gi1=1.0f; sp.rescale_t=3.0f;
++        trellis::SamplerParams sp; sp.steps = cfg.shape_steps > 0 ? cfg.shape_steps : (cfg.steps > 0 ? cfg.steps : 12); sp.guidance_strength=cfg.gsh; sp.guidance_rescale=0.5f; sp.gi0=0.6f; sp.gi1=1.0f; sp.rescale_t=3.0f;
+         vector<float> sn;
+         if (mv_on(2)) {
+             const int rr = blend.ref_norm() ? (ref_res > 0 ? ref_res : flow_model_resolution(path)) : 0;
