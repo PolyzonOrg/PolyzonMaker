@@ -25,7 +25,6 @@ const WANTED = {
 	'wgsxm/PartCrafter': null,
 	'gucci233/FlexPart': null,
 	'stepfun-ai/Step1X-3D': ['Step1X-3D-Geometry-1300m/*'],
-	'briaai/RMBG-1.4': MIXIN,
 	'stabilityai/TripoSR': null,
 	'facebook/dino-vitb16': ['*.json'],
 	'facebook/dinov2-with-registers-large': ['*.json'],
