@@ -1034,12 +1034,25 @@ fn failed_command(tail: String) -> Failure {
 #[cfg(test)]
 pub fn install_for_tests(store: &Store, id: &str, device: &str) {
     let root = store.packs().join(id);
-    let Some(Runtime::Native { exe, weights, .. }) = catalog::model(id).map(|m| m.runtime) else { panic!("{id} is not a native model") };
-    fs::create_dir_all(root.join("bin")).unwrap();
-    fs::create_dir_all(root.join("weights")).unwrap();
-    fs::write(root.join("bin").join(format!("{exe}{}", std::env::consts::EXE_SUFFIX)), "engine").unwrap();
-    for weight in weights {
-        fs::write(root.join("weights").join(weight.name), "weights").unwrap();
+    let put = |path: PathBuf, text: &str| {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    match catalog::model(id).unwrap().runtime {
+        Runtime::Native { exe, weights, .. } => {
+            put(root.join("bin").join(format!("{exe}{}", std::env::consts::EXE_SUFFIX)), "engine");
+            weights.iter().for_each(|w| put(root.join("weights").join(&w.name), "weights"));
+        }
+        Runtime::Python { packages, .. } => {
+            put(python_in(&root.join("env")), "python");
+            put(root.join("base").join(if cfg!(windows) { "python.exe" } else { "python3" }), "python");
+            put(root.join("env/pyvenv.cfg"), &format!("home = {}\n", root.join("base").display()));
+            put(root.join("requirements.txt"), &packages.join("\n"));
+            for file in [".step-packages", ".step-weights", "repo/code/main.py", "hf/hub/weights"] {
+                put(root.join(file), "ok");
+            }
+        }
+        Runtime::Plugin { .. } => panic!("{id} is a plugin"),
     }
     let record = Installed { id: id.into(), device: device.into(), version: 1, at: 1, ..Installed::default() };
     fs::write(root.join("installed.json"), serde_json::to_vec(&record).unwrap()).unwrap();

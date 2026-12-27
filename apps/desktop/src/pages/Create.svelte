@@ -1,13 +1,15 @@
 <script lang="ts">
-	import { fit, formatRange, recommend } from '../lib/catalog';
+	import { askOf, fit, formatRange, recommend } from '../lib/catalog';
 	import { core } from '../lib/core';
 	import { queue, readyBy } from '../lib/queue';
 	import { showToast } from '../studio/toast';
 	import { lang, t, type Key } from '../lib/i18n.svelte';
+	import { written } from '../lib/points';
 	import { problem } from '../lib/problem';
 	import { app, benchOf, choose, chooseModelsFolder, go, hasRoom, installModel, installing, isInstalled, pick3d, pickPicture, pictureModels, setAfter, startModel, startPictures } from '../lib/state.svelte';
 	import Boat from '../parts/Boat.svelte';
 	import Icon, { type IconName } from '../parts/Icon.svelte';
+	import PartPicker from '../parts/PartPicker.svelte';
 	import Select from '../parts/Select.svelte';
 
 	const TYPES = ['image/png', 'image/jpeg', 'image/webp'];
@@ -44,7 +46,9 @@
 	$effect(() => {
 		if (model?.presets.length && !presetOf) preset = model.presets[0].id;
 	});
-	const estimate = $derived(model ? fit(model, app.hw!, benchOf(), presetOf) : null);
+	/** Where the parts are on the photo, for a model that is pointed at them */
+	const points = $derived(model?.points && file ? written(app.draft.places) : '');
+	const estimate = $derived(model ? fit(model, app.hw!, benchOf(), askOf(model, { preset, points })) : null);
 	/** The time left moves on by itself; half a minute is fine enough for minutes and hours */
 	let now = $state(Date.now());
 	$effect(() => {
@@ -67,6 +71,12 @@
 		else choose(kind, id);
 	}
 
+	/** Another photo, or none: what was pointed at on the last one goes with it. */
+	function hold(f: File | null) {
+		app.draft.file = f;
+		app.draft.places = [];
+	}
+
 	/** The other photos, for a model that works from several. */
 	let more = $state<File[]>([]);
 
@@ -76,7 +86,7 @@
 		if (!TYPES.includes(f.type)) return void (error = t('create.notImage'));
 		if (f.size > MAX_BYTES) return void (error = t('create.tooLarge'));
 		if (model?.photos && file) more.push(f);
-		else app.draft.file = f;
+		else hold(f);
 	}
 
 	$effect(() => {
@@ -107,8 +117,8 @@
 		try {
 			if (file && model) {
 				const title = prompt.trim() || file.name.replace(/\.[^.]+$/, '');
-				const job = await startModel(file.name, new Uint8Array(await file.arrayBuffer()), title, preset, model.photos ? more : []);
-				app.draft = { prompt: '', file: null };
+				const job = await startModel(file.name, new Uint8Array(await file.arrayBuffer()), title, preset, model.photos ? more : [], undefined, points);
+				app.draft = { prompt: '', file: null, places: [] };
 				more = [];
 				next(job.id);
 			} else if (words && pictureModel) {
@@ -123,7 +133,7 @@
 		}
 	}
 
-	const canCreate = $derived(!busy && (file ? !!model && (!model.photos || more.length > 0) : !!prompt.trim() && !!pictureModel));
+	const canCreate = $derived(!busy && (file ? !!model && (!model.photos || more.length > 0) && (!model.points || !!points) : !!prompt.trim() && !!pictureModel));
 </script>
 
 <svelte:window
@@ -166,10 +176,14 @@
 		<section class="composer" aria-label={t('create.title')}>
 			{#if file}
 				<div class="photo">
-					<img src={preview} alt="" />
+					{#if !model?.points}<img src={preview} alt="" />{/if}
 					<p class="selectable">{file.name}{more.length ? ` + ${more.length}` : ''}</p>
-					<button class="tool" aria-label={t('create.change')} title={t('create.change')} onclick={() => ((app.draft.file = null), (more = []))}><Icon name="x" size={16} /></button>
+					<button class="tool" aria-label={t('create.change')} title={t('create.change')} onclick={() => (hold(null), (more = []))}><Icon name="x" size={16} /></button>
 				</div>
+			{/if}
+			{#if model?.points && file}
+				<p class="faint hint">{t('create.pointHint')}</p>
+				<PartPicker src={preview} bind:places={app.draft.places} />
 			{/if}
 			{#if model?.photos}<p class="faint hint">{model.summary[lang.value === 'ru' ? 'ru' : 'en']}</p>{/if}
 			{#if model?.parts && file}<p class="faint hint">{t('create.partsHint')}</p>{/if}
@@ -216,6 +230,10 @@
 								<button aria-pressed={preset === p.id} onclick={() => (preset = p.id)}>{model.parts ? p.id : p.id === '512' ? t('create.q512') : t('create.q1024')}</button>
 							{/each}
 						</div>
+					{/if}
+					{#if points}
+						<span class="faint">{t('create.pointed', { n: app.draft.places.length })}</span>
+						<button class="btn small ghost" onclick={() => (app.draft.places = [])}>{t('create.unpoint')}</button>
 					{/if}
 					{#if estimate?.seconds}
 						<span class="faint when">{t(estimate.band === 'night' ? 'create.timeNight' : 'create.time', { time: formatRange(estimate.seconds, lang.value) })}</span>

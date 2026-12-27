@@ -15,7 +15,7 @@ export interface Choice {
  */
 export function bestGenerator(installed: Model[], hw: Hardware, bench: Bench | null): Choice | null {
 	const ways = installed
-		.filter((m) => m.kind === '3d' && !m.photos && !m.parts)
+		.filter((m) => m.kind === '3d' && !m.photos && !m.parts && !m.points)
 		.flatMap((model) => (model.presets.length ? model.presets : [undefined]).map((p) => ({ model, preset: p?.id ?? '', detail: p?.time_factor ?? 1, fit: fit(model, hw, bench, p) })));
 	// hours either way: the least of them, more detail is the person's call. What the estimate says will not
 	// run comes last but still comes: the person installed it, and the memory ladder may run it after all.

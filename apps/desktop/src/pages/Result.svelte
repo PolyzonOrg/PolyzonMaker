@@ -48,7 +48,7 @@
 		text('model.cad.js').then((code) => (cadSource = code));
 	});
 	// a picture says what drew it, what will make it 3D, and what draws it again
-	const models3d = $derived(app.models.filter((m) => m.kind === '3d' && !m.photos && isInstalled(m.id)));
+	const models3d = $derived(app.models.filter((m) => m.kind === '3d' && !m.photos && !m.points && isInstalled(m.id)));
 	const next3d = $derived(models3d.find((m) => m.id === app.chosen.model3d) ?? models3d.find((m) => m.id === pick3d()?.id) ?? models3d[0]);
 	const redraw = $derived(job && isInstalled(job.model) ? job.model : pickPicture()?.id);
 	const name = $derived((job?.title || 'model').replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 60).trim() || 'model');
@@ -353,7 +353,7 @@
 		if (!job?.input) return again();
 		const bytes = new Uint8Array(await core.readFile(id, job.input));
 		const { id: next, input: copy } = await core.addImage(job.input, bytes);
-		await core.addJob({ id: next, thread: threadOf(job), kind: 'model', title: job.title, input: copy, model: job.model, device: job.device, preset: job.preset, seed: Math.floor(Math.random() * 2 ** 31) });
+		await core.addJob({ id: next, thread: threadOf(job), kind: 'model', title: job.title, input: copy, model: job.model, device: job.device, preset: job.preset, points: job.points, seed: Math.floor(Math.random() * 2 ** 31) });
 		go('result', next);
 	}
 

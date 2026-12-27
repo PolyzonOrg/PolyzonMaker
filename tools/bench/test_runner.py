@@ -23,7 +23,7 @@ class Clock:
 
 def args(**given):
     return Namespace(**{"repo": "repo", "variant": "", "prefetch": False, "image": "in.png", "out": "out.glb", "device": "cuda",
-                        "seed": 7, "vram_cap_gb": 0, "offload": "none", "parts": 4, **given})
+                        "seed": 7, "vram_cap_gb": 0, "offload": "none", "parts": 4, "points": None, **given})
 
 
 def picture(*blocks, size=100):
@@ -300,7 +300,7 @@ def crafter(tmp_path, monkeypatch):
             meshes = []
             for made in calls.get("surfaces", [part(1.0), None, part(5.0)]):
                 try:
-                    meshes.append(sys.modules["src.pipelines.pipeline_partcrafter"].hierarchical_extract_geometry(made))
+                    meshes.append(calls["code"].hierarchical_extract_geometry(made))
                 except Exception:
                     meshes.append(None)
             return types.SimpleNamespace(meshes=meshes)
@@ -318,7 +318,7 @@ def crafter(tmp_path, monkeypatch):
         "torch": torch, "trimesh": types.SimpleNamespace(),
         "huggingface_hub": types.SimpleNamespace(snapshot_download=lambda repo, **_: f"hub/{repo}"),
         "src.models.briarmbg": types.SimpleNamespace(BriaRMBG=types.SimpleNamespace(from_pretrained=lambda where: rmbg)),
-        "src.pipelines.pipeline_partcrafter": types.SimpleNamespace(PartCrafterPipeline=Pipeline, hierarchical_extract_geometry=surface),
+        "src.pipelines.pipeline_partcrafter": calls.setdefault("code", types.SimpleNamespace(PartCrafterPipeline=Pipeline, hierarchical_extract_geometry=surface)),
         "src.utils.image_utils": types.SimpleNamespace(prepare_image=lambda path, **options: calls.update(picture=(path, options)) or "picture"),
     }
     for name in ("src", "src.models", "src.pipelines", "src.utils"):
@@ -377,6 +377,87 @@ def test_partcrafter_takes_its_whole_repository_and_the_small_background_cutter(
     runner.partcrafter(args(prefetch=True), Clock())
     assert crafter["fetched"] == [("wgsxm/PartCrafter", None), ("briaai/RMBG-1.4", runner.MIXIN)]
     assert "run" not in crafter
+
+
+@pytest.fixture
+def pointer(crafter, tmp_path, monkeypatch):
+    """FlexPart's code, beside which the run is PartCrafter's: its pipeline is put together from two repositories."""
+    class Pipeline(crafter["code"].PartCrafterPipeline):
+        def __init__(self, **pieces):
+            crafter["pieces"] = pieces
+
+        def enable_sequential_cpu_offload(self, device):
+            crafter["offload"] = "sequential"
+
+    piece = lambda: types.SimpleNamespace(from_pretrained=lambda where, **how: (where, how))
+    code = crafter["code"] = types.SimpleNamespace(
+        FlexPartPipeline=Pipeline, FlexPartDiTModel=piece(), TripoSGVAEModel=piece(), Dinov2Model=piece(), BitImageProcessor=piece(),
+        hierarchical_extract_geometry=crafter["code"].hierarchical_extract_geometry)
+    monkeypatch.setitem(sys.modules, "src.pipelines.pipeline_flexpart", code)
+    monkeypatch.setitem(sys.modules, "src.schedulers", types.SimpleNamespace(RectifiedFlowScheduler=piece()))
+    monkeypatch.delitem(sys.modules, "kiui.mesh_utils", raising=False)
+    crafter["image"] = str(tmp_path / "cut.png")
+    picture((20, 30, 60, 50)).save(crafter["image"])
+    return crafter
+
+
+def test_flexpart_makes_a_part_for_each_place_pointed_at(pointer):
+    runner.flexpart(args(image=pointer["image"], points=[(0.4, 0.4), (0.3, 0.2)]), Clock())
+    run = pointer["run"]
+    assert run["attention_kwargs"] == {"num_parts": 2} and len(run["image"]) == 2
+    assert run["image"][0].size == (48, 48), "the subject, 20 by 40, on a square with a tenth of it to spare on each side"
+    assert run["image"][0].getpixel((0, 0)) == (255, 255, 255) and run["image"][0].getpixel((24, 24)) == (200, 100, 50)
+    assert run["points_prompt"] == [pytest.approx((0.5, 0.5)), pytest.approx((14 / 48, 4 / 48))], "the places move with the subject"
+
+
+def test_flexpart_takes_what_it_shares_from_triposg_and_all_in_one_precision(pointer):
+    runner.flexpart(args(image=pointer["image"], points=[(0.4, 0.4)]), Clock())
+    pieces = pointer["pieces"]
+    assert pieces["transformer"] == ("hub/gucci233/FlexPart", {"torch_dtype": "half"})
+    assert pieces["vae"] == ("hub/VAST-AI/TripoSG", {"subfolder": "vae", "torch_dtype": "half"})
+    assert pointer["all_in"] == "half"
+
+
+def test_a_part_pointed_at_has_the_colour_of_its_dot_even_when_another_is_missing(pointer):
+    # the page draws the dots in PART_COLOURS, in the order they were put
+    part = lambda area: types.SimpleNamespace(area=area, faces=[0] * 10)
+    pointer["surfaces"] = [part(1.0), ValueError("no surface"), part(5.0)]
+    runner.flexpart(args(image=pointer["image"], points=[(0.4, 0.4)] * 3), Clock())
+    assert [(m.area, c) for m, c in pointer["parts"]] == [(1.0, runner.PART_COLOURS[0]), (5.0, runner.PART_COLOURS[2])]
+
+
+def test_flexpart_downloads_only_what_it_uses_of_triposg(pointer, tmp_path, monkeypatch):
+    # its transformer's settings are in its code, not beside its weights, where diffusers looks for them
+    settings = tmp_path / "repo" / "configs" / "flexpart_inference.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text('{"width": 2048}')
+    (tmp_path / "hub").mkdir()
+    monkeypatch.setattr(runner, "fetch", lambda repo, patterns=None, **_: pointer.setdefault("fetched", []).append((repo, patterns)) or str(tmp_path / "hub"))
+    runner.flexpart(args(prefetch=True, repo=str(tmp_path / "repo")), Clock())
+    (own, everything), (base, pieces) = pointer["fetched"]
+    assert (own, everything, base) == ("gucci233/FlexPart", None, "VAST-AI/TripoSG")
+    assert "vae/*" in pieces and not any(p.startswith("transformer") for p in pieces)
+    assert (tmp_path / "hub" / "config.json").read_text() == '{"width": 2048}'
+
+
+def test_flexpart_keeps_on_the_card_what_it_reads_past_the_layers(pointer):
+    # layer by layer, a table's numbers come to the card when it is called, and these it reads without a call
+    weight = types.SimpleNamespace(to=lambda device: f"on {device}")
+    weight.detach = lambda: weight
+    net = types.SimpleNamespace(null_box_prompt_emb=types.SimpleNamespace(weight=weight), blocks="layers")
+    net.named_children = lambda: [(n, v) for n, v in vars(net).items() if n != "named_children"]
+    pointer["code"].FlexPartDiTModel = types.SimpleNamespace(from_pretrained=lambda *_, **__: net)
+    runner.flexpart(args(image=pointer["image"], points=[(0.4, 0.4)]), Clock())
+    assert net.null_box_prompt_emb.weight is weight
+    runner.flexpart(args(image=pointer["image"], points=[(0.4, 0.4)], offload="sequential"), Clock())
+    assert net.null_box_prompt_emb.weight == "on cuda" and net.blocks == "layers"
+
+
+def test_places_are_read_as_shares_of_the_picture():
+    assert runner.places("0.25,0.5;1,0") == [(0.25, 0.5), (1.0, 0.0)]
+    for wrong in ("", "0.5", "0.5,1.2", "nan,0.5", "a,b", ";".join(["0.5,0.5"] * 17)):
+        with pytest.raises(ValueError):
+            runner.places(wrong)
 
 
 @pytest.mark.parametrize("name, value", [

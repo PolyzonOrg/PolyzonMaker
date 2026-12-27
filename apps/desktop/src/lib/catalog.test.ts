@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classify, fit, formatAmount, formatSpeed, modelFile, formatRange, formatTime, isMature, knownPack, recommend, type HfModel, type Model, type Report, installProgress, installsShare, onDisk, withSpeed } from './catalog';
+import { askOf, classify, fit, formatAmount, formatSpeed, modelFile, formatRange, formatTime, isMature, knownPack, recommend, type HfModel, type Model, type Report, installProgress, installsShare, onDisk, withSpeed } from './catalog';
 import { bench, model, nvidia, pc, target } from './catalog.fixtures';
 
 describe('how much of a download is done', () => {
@@ -186,6 +186,16 @@ describe('recommend', () => {
 	it('never offers first a model that makes parts: how many is the person’s own choice', () => {
 		const crafter = model('partcrafter', 9, [target({ device: 'cuda', ref_seconds: 10, min_vram_mb: 3000 })], { parts: true });
 		expect(recommend([crafter, triposr], pc({ gpus: [nvidia(16000)] }), bench)?.id).toBe('triposr');
+		const pointed = model('flexpart', 9, [target({ device: 'cuda', ref_seconds: 10, min_vram_mb: 3000 })], { points: true });
+		expect(recommend([pointed, triposr], pc({ gpus: [nvidia(16000)] }), bench)?.id).toBe('triposr');
+	});
+
+	it('expects a model of pointed parts to take longer the more there are', () => {
+		const pointed = model('flexpart', 3, [target({ device: 'cuda', ref_seconds: 100, min_vram_mb: 8000 })], { points: true });
+		const middle = (n: number) => fit(pointed, pc({ gpus: [nvidia(16000)] }), null, askOf(pointed, { preset: '', points: Array(n).fill('0.5,0.5').join(';') })).seconds![0];
+		expect(middle(4)).toBeCloseTo(fit(pointed, pc({ gpus: [nvidia(16000)] }), null).seconds![0]);
+		expect(middle(8)).toBeGreaterThan(middle(4) * 1.4);
+		expect(middle(1)).toBeLessThan(middle(4));
 	});
 
 	it('never defaults to a model whose license leaves countries out', () => {

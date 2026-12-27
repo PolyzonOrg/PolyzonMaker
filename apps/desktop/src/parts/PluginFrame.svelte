@@ -7,7 +7,7 @@
 	import { core, pluginUrl } from '../lib/core';
 	import { lang } from '../lib/i18n.svelte';
 	import { answer, modelFile, type Doors } from '../lib/plugins';
-	import { app, go, startModel, startPictures } from '../lib/state.svelte';
+	import { app, go, pick3d, startModel, startPictures } from '../lib/state.svelte';
 
 	let { id, file = '', title, context }: { id: string; file?: string; title: string; context: Record<string, unknown> } = $props();
 	let frame = $state<HTMLIFrameElement>();
@@ -37,7 +37,7 @@
 		jobs: () => $state.snapshot(app.jobs),
 		read: core.readFile,
 		pictures: startPictures,
-		model: (image, title, preset) => startModel('plugin.png', image, title, preset),
+		model: (image, title, preset) => startModel('plugin.png', image, title, preset, [], pick3d(true)?.id),
 		add: async (title, file) => core.importModel(title, await modelFile(file)),
 		open: (job) => go('result', job),
 		context: () => $state.snapshot(context),

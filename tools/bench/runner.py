@@ -7,6 +7,7 @@
                      [--device cuda|mps|cpu] [--vram-cap-gb N] [--offload none|model|sequential]
     python runner.py hunyuan --variant mini|2|mv|2.1 ...
     python runner.py partcrafter --parts N ...
+    python runner.py flexpart --points "0.3,0.5;0.7,0.2" ...
     python runner.py step1x ...
     python runner.py photos [--variant pi3|vggt] --repo DIR --image IN --out OUT.glb
     python runner.py cut --repo DIR --image IN --out OUT.png
@@ -26,6 +27,7 @@ import importlib
 import importlib.util
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -102,6 +104,12 @@ PINS = {  # made by pins.mjs
         "transformer/diffusion_pytorch_model.safetensors": "sha256:9192b5923f7b605b394192809aa2ceb73bf0f4009674d8e3b999b45bb97d4bf2",
         "vae/config.json": "git:c5d72c0a6aecccd736df57dcecd42212ed35c449",
         "vae/diffusion_pytorch_model.safetensors": "sha256:a2e667c24927a5a35e5f19fcb4c75890e9399aa966b6db8131d7df733a750c8b",
+    }),
+    "gucci233/FlexPart": ("c0d5a23dddc1646431e3f98504ca3110a8010b43", {
+        ".gitattributes": "git:a6344aac8c09253b3b630fb776ae94478aa0275b",
+        "README.md": "git:1e7348a0b6d20b6fb97b059b27e47c7e737b7a1f",
+        "diffusion_pytorch_model.safetensors": "sha256:bc6bcedf4702d98745222f7851f611aa555d73bb373ae4bc107bd1de43e279f2",
+        "model_index.json": "git:fff058f9c40f3b76de18046bf8d2882973f48df1",
     }),
     "wgsxm/PartCrafter": ("69a0ffc1dad5e48e7e5ed91c0609f2b1276eb31f", {
         ".gitattributes": "git:a6344aac8c09253b3b630fb776ae94478aa0275b",
@@ -267,12 +275,12 @@ def lean(torch, build, half, parts=None):
         torch.set_default_dtype(dtype)
 
 
-def in_one_precision(torch, pipeline, weights, device):
+def in_one_precision(torch, load, weights, device):
     """A diffusers pipeline in the precision its device runs, all of it. It is built in that precision, since a full
     copy first and a half one after needed both at once; but torch_dtype reaches only what the weights hold, and the
     table of frequencies in TripoSG's decoder, which PartCrafter keeps, is not in them."""
     precision = torch.float32 if device == "cpu" else torch.float16
-    return pipeline.from_pretrained(weights, torch_dtype=precision).to(dtype=precision)
+    return load(weights, torch_dtype=precision).to(dtype=precision)
 
 
 def free(torch, device):
@@ -411,7 +419,7 @@ def triposg(a, clock):
     # TripoSG does not declare its stage order, which diffusers needs to offload one stage at a time
     TripoSGPipeline.model_cpu_offload_seq = "image_encoder_dinov2->transformer->vae"
     rmbg = BriaRMBG.from_pretrained(rmbg_dir).to(a.device).eval()
-    pipe = in_one_precision(torch, TripoSGPipeline, weights, a.device)
+    pipe = in_one_precision(torch, TripoSGPipeline.from_pretrained, weights, a.device)
     place(pipe, a.offload, a.device)
     if tight(a):  # the decoder asks about 17M grid points 50K at a time; at 2 GB that ran out of memory
         pipe.vae._decode = functools.partial(pipe.vae._decode, num_chunks=10000)
@@ -458,11 +466,54 @@ def part_scene(parts):
     return scene
 
 
+def parts_together(a, clock, code, load, weights, picture, count, **asked):
+    """The run PartCrafter and FlexPart, which is built on it, share: `count` parts of one picture made together.
+    `code` is the pipeline's module, `load` makes the pipeline, `picture` gives the picture it wants."""
+    import torch
+
+    # the pipeline swallows whatever a part's surface fails with and gives None: kept here, so that a card out of
+    # memory is heard by the program, which tries again with less on the card
+    surface, lost = code.hierarchical_extract_geometry, []
+
+    def heard(*given, **named):
+        try:
+            return surface(*given, **named)
+        except Exception as e:
+            lost.append(e)
+            raise
+    code.hierarchical_extract_geometry = heard
+
+    if a.device != "cuda":  # TripoSG's decoder, which both keep, asks for device='cuda' outright (inference_utils.py)
+        zeros = torch.zeros
+        torch.zeros = lambda *s, **k: zeros(*s, **({**k, "device": a.device, "dtype": torch.float32}
+                                                   if k.get("device") == "cuda" else k))
+    pipe = in_one_precision(torch, load, weights, a.device)
+    # neither declares its stage order, which diffusers needs to offload one stage at a time
+    type(pipe).model_cpu_offload_seq = "image_encoder_dinov2->transformer->vae"
+    place(pipe, a.offload, a.device)
+    if tight(a):  # each part's surface is asked about 50K points at a time, as TripoSG's
+        pipe.vae._decode = functools.partial(pipe.vae._decode, num_chunks=10000)
+    free(torch, a.device)
+    clock.mark("load")
+    with torch.no_grad():
+        img = picture()
+        clock.mark("background")
+        # their own scripts' settings: 1024 tokens a part, and the octree let grow as far as a part needs
+        meshes = pipe(image=[img] * count, attention_kwargs={"num_parts": count}, num_tokens=1024,
+                      generator=torch.Generator().manual_seed(a.seed), num_inference_steps=50, guidance_scale=7.0,
+                      max_num_expanded_coords=int(1e9), **asked).meshes
+    if lost and (len(lost) == count or any("out of memory" in str(e).lower() for e in lost)):
+        raise lost[0]
+    for e in lost:
+        print(f"a part has no surface: {e}", flush=True)
+    clock.mark("generate")
+    return meshes
+
+
 def partcrafter(a, clock):
     """One picture to an object of --parts separate parts, made together (PartCrafter, built on TripoSG)."""
     sys.path.insert(0, a.repo)  # its weights' model_index.json names its classes as src.…
     import numpy as np
-    import torch
     from huggingface_hub import snapshot_download
 
     if a.prefetch:
@@ -477,44 +528,78 @@ def partcrafter(a, clock):
     from src.pipelines import pipeline_partcrafter as code
     from src.utils.image_utils import prepare_image
 
-    # its pipeline swallows whatever a part's surface fails with and gives None: kept here, so that a card out of
-    # memory is heard by the program, which tries again with less on the card
-    surface, lost = code.hierarchical_extract_geometry, []
-
-    def heard(*given, **named):
-        try:
-            return surface(*given, **named)
-        except Exception as e:
-            lost.append(e)
-            raise
-    code.hierarchical_extract_geometry = heard
-
-    if a.device != "cuda":  # TripoSG's decoder, which it keeps, asks for device='cuda' outright (inference_utils.py)
-        zeros = torch.zeros
-        torch.zeros = lambda *s, **k: zeros(*s, **({**k, "device": a.device, "dtype": torch.float32}
-                                                   if k.get("device") == "cuda" else k))
-    # it does not declare its stage order, which diffusers needs to offload one stage at a time
-    code.PartCrafterPipeline.model_cpu_offload_seq = "image_encoder_dinov2->transformer->vae"
     rmbg = BriaRMBG.from_pretrained(rmbg_dir).to(a.device).eval()
-    pipe = in_one_precision(torch, code.PartCrafterPipeline, weights, a.device)
-    place(pipe, a.offload, a.device)
-    if tight(a):  # each part's surface is asked about 50K points at a time, as TripoSG's
-        pipe.vae._decode = functools.partial(pipe.vae._decode, num_chunks=10000)
-    free(torch, a.device)
-    clock.mark("load")
-    with torch.no_grad():
-        img = prepare_image(a.image, bg_color=np.array([1.0, 1.0, 1.0]), rmbg_net=rmbg, device=a.device)
-        clock.mark("background")
-        # its own script's settings: 1024 tokens a part, and the octree let grow as far as a part needs
-        meshes = pipe(image=[img] * a.parts, attention_kwargs={"num_parts": a.parts}, num_tokens=1024,
-                      generator=torch.Generator().manual_seed(a.seed), num_inference_steps=50, guidance_scale=7.0,
-                      max_num_expanded_coords=int(1e9)).meshes
-    if lost and (len(lost) == a.parts or any("out of memory" in str(e).lower() for e in lost)):
-        raise lost[0]
-    for e in lost:
-        print(f"a part has no surface: {e}", flush=True)
-    clock.mark("generate")
+    picture = lambda: prepare_image(a.image, bg_color=np.array([1.0, 1.0, 1.0]), rmbg_net=rmbg, device=a.device)
+    meshes = parts_together(a, clock, code, code.PartCrafterPipeline.from_pretrained, weights, picture, a.parts)
     part_scene(coloured_parts(meshes)).export(a.out)
+    clock.mark("export")
+
+
+def places(text):
+    """--points: "0.25,0.5;0.7,0.2" is two places on the picture, as shares of its width and height."""
+    found = [tuple(float(v) for v in one.split(",")) for one in text.split(";")]
+    # 16: the model tells 32 parts apart, and a run makes each twice, with the picture and without
+    if len(found) > 16 or any(len(one) != 2 or not all(0 <= v <= 1 for v in one) for one in found):
+        raise ValueError(f"not places on a picture: {text}")
+    return found
+
+
+def squared(picture, points, spare=0.1):
+    """The subject in the middle of a white square with `spare` of its size on each side, as PartCrafter's
+    prepare_image has it: the encoder cuts an eighth off what it is given. The points move with the subject."""
+    from PIL import Image
+    whole = picture.convert("RGBA")
+    left, top, right, bottom = whole.getchannel("A").getbbox() or (0, 0, *whole.size)
+    width, height = right - left, bottom - top
+    side = round(max(width, height) * (1 + 2 * spare))
+    x, y = (side - width) // 2, (side - height) // 2
+    square = Image.new("RGBA", (side, side), "white")
+    square.alpha_composite(whole.crop((left, top, right, bottom)), (x, y))
+    on = lambda share, size, start, moved: min(max((share * size - start + moved) / side, 0), 1)
+    return square.convert("RGB"), [(on(px, whole.width, left, x), on(py, whole.height, top, y)) for px, py in points]
+
+
+def flexpart(a, clock):
+    """One picture to the parts pointed at on it with --points (FlexPart, built on PartCrafter)."""
+    sys.path.insert(0, a.repo)
+    from huggingface_hub import snapshot_download
+
+    if a.prefetch:
+        own = fetch("gucci233/FlexPart")
+        # the settings of its transformer are in its code; diffusers looks for them beside the weights
+        shutil.copyfile(Path(a.repo) / "configs" / "flexpart_inference.json", Path(own) / "config.json")
+        fetch("VAST-AI/TripoSG", ["vae/*", "image_encoder_dinov2/*", "feature_extractor_dinov2/*", "scheduler/*"])
+        return
+    base = snapshot_download("VAST-AI/TripoSG")  # offline: the pinned
+    # imported by its modules and never called in a run: training's sampler and a clean-up that is off
+    sys.modules["torch_cluster"] = types.SimpleNamespace(fps=None)
+    sys.modules["kiui.mesh_utils"] = types.SimpleNamespace(clean_mesh=None, decimate_mesh=None)
+    from PIL import Image
+    from src.pipelines import pipeline_flexpart as code
+    from src.schedulers import RectifiedFlowScheduler
+
+    def load(own, **how):
+        net = code.FlexPartDiTModel.from_pretrained(own, **how)
+        if a.offload == "sequential":
+            # it reads the numbers of these tables, one row each, without calling them, and only a call brings a layer to the card
+            for name in [n for n, _ in net.named_children() if n.startswith("null_")]:
+                row = getattr(net, name).weight.detach().to(a.device)
+                delattr(net, name)
+                setattr(net, name, types.SimpleNamespace(weight=row))
+        return code.FlexPartPipeline(
+            transformer=net,
+            vae=code.TripoSGVAEModel.from_pretrained(base, subfolder="vae", **how),
+            image_encoder_dinov2=code.Dinov2Model.from_pretrained(base, subfolder="image_encoder_dinov2", **how),
+            feature_extractor_dinov2=code.BitImageProcessor.from_pretrained(base, subfolder="feature_extractor_dinov2"),
+            scheduler=RectifiedFlowScheduler.from_pretrained(base, subfolder="scheduler"))
+
+    img, points = squared(Image.open(a.image), a.points)
+    meshes = parts_together(a, clock, code, load, snapshot_download("gucci233/FlexPart"), lambda: img, len(points), points_prompt=points)
+    # in the order they were pointed at, each in the colour its dot has on the page
+    kept = [(m, PART_COLOURS[i % len(PART_COLOURS)]) for i, m in enumerate(meshes) if m is not None and len(m.faces)]
+    if not kept:
+        raise RuntimeError("FlexPart decoded none of its parts")
+    part_scene(kept).export(a.out)
     clock.mark("export")
 
 
@@ -872,7 +957,7 @@ def check(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("model", choices=["hunyuan", "triposg", "partcrafter", "step1x", "triposr", "cut", "photos"])
+    ap.add_argument("model", choices=["hunyuan", "triposg", "partcrafter", "flexpart", "step1x", "triposr", "cut", "photos"])
     ap.add_argument("--variant", default="", help="which weights of the family")
     ap.add_argument("--repo", required=True)
     ap.add_argument("--check", action="store_true", help="only test that torch works on --device")
@@ -884,15 +969,18 @@ def main():
     ap.add_argument("--vram-cap-gb", type=float, default=0)
     ap.add_argument("--offload", choices=["none", "model", "sequential"], default="none")
     ap.add_argument("--parts", type=int, choices=range(1, 17), default=4, help="PartCrafter: how many parts")
+    ap.add_argument("--points", type=places, help="FlexPart: where its parts are, x,y;x,y as shares of the picture")
     a = ap.parse_args()
     if os.name != "nt":
         threading.Thread(target=stop_with_parent, daemon=True).start()
     if a.check:
         return check(a)
+    if a.model == "flexpart" and not (a.prefetch or a.points):
+        ap.error("flexpart needs --points")
     if not a.prefetch:
         cap_vram(a.vram_cap_gb)
     clock = Clock()
-    {"hunyuan": hunyuan, "triposg": triposg, "partcrafter": partcrafter, "step1x": step1x, "triposr": triposr, "cut": cut, "photos": photos}[a.model](a, clock)
+    {"hunyuan": hunyuan, "triposg": triposg, "partcrafter": partcrafter, "flexpart": flexpart, "step1x": step1x, "triposr": triposr, "cut": cut, "photos": photos}[a.model](a, clock)
     if a.prefetch:
         return
     import torch

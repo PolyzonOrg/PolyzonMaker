@@ -34,7 +34,7 @@ Polyzon Maker runs open AI models for 3D on your computer. No account, no subscr
 
 - **Photo to 3D.** Drop a picture and pick a model. TRELLIS.2, Hunyuan3D, TripoSG and TripoSR are in the catalog, and the first run checks what fits this computer and how long each takes.
 - **Words to 3D.** A local picture model (Z-Image Turbo or FLUX.2 klein) draws the object first, then a 3D model builds it.
-- **A photo to separate parts.** PartCrafter makes the object as 2 to 8 parts at once, each in its own colour.
+- **A photo to separate parts.** PartCrafter makes the object as 2 to 8 parts at once, each in its own colour. FlexPart makes the parts you point at on the photo, up to 16.
 - **Several photos to the real shape.** MapAnything, Pi3, VGGT and Hunyuan3D-2mv take shots from different sides.
 - **Ready to print.** Height in millimetres, a closed surface, a check that it fits the bed. Save 3MF or STL, or open it straight in Bambu Studio, OrcaSlicer, PrusaSlicer, UltiMaker Cura, ElegooSlicer or Anycubic Slicer Next. The original stays untouched.
 - **A queue for the night.** Generations run one after another. You can pause the queue, and when it is done you get a notice. You can also have the computer go to sleep or shut down, after a minute in which you can say no.
@@ -96,7 +96,8 @@ The program downloads model weights from their authors on Hugging Face only when
 | Hunyuan3D-2 mini Turbo, 2, 2.1, 2mv | a 3D model from a photo or several | Tencent Hunyuan Community: not offered in the EU, the UK and South Korea |
 | TripoSG, TripoSR | a 3D model from a photo | MIT |
 | Step1X-3D | the shape alone from a photo, without colour | Apache-2.0 |
-| PartCrafter | a 3D model from a photo in 2 to 8 separate parts, each in its own colour | MIT |
+| PartCrafter | a 3D model from a photo in 2 to 8 separate parts, each in its own colour | MIT, Tencent Hunyuan Community in its code: not offered in the EU, the UK and South Korea |
+| FlexPart | a 3D model from a photo in the parts you point at, up to 16 | MIT, Apache-2.0, Tencent Hunyuan Community in its code: not offered in the EU, the UK and South Korea |
 | MapAnything | a real-size shape from several photos | Apache-2.0 |
 | Pi3, VGGT | a real-size shape from several photos | CC BY-NC 4.0: no commercial use |
 | Z-Image Turbo, FLUX.2 klein 4B | a picture from words | Apache-2.0 |

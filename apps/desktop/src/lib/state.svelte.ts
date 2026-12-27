@@ -1,5 +1,6 @@
 // What the whole window shares. The Rust side is the source of truth; this is its reflection.
-import { fit, recommend, withSpeed, type Bench, type Hardware, type HfModel, type Model } from './catalog';
+import { askOf, fit, recommend, withSpeed, type Bench, type Hardware, type HfModel, type Model } from './catalog';
+import type { Place } from './points';
 import { RAIL, storedAreas, storedChatWidth, storedPanes, storedWidth, type Area, type Panes } from './menu';
 import { thumbUrl } from './picture';
 import { pluginTheme } from './plugins';
@@ -75,7 +76,7 @@ export const app = $state({
 	/** The tools pinned to the menu, in the order they were pinned */
 	pinned: pins(stored(PINNED_KEY)),
 	/** What is in the start page's box, kept while the person looks at another page */
-	draft: { prompt: '', file: null as File | null },
+	draft: { prompt: '', file: null as File | null, places: [] as Place[] },
 	/** Pictures dropped on the window, on their way to the start page */
 	dropped: [] as File[],
 	/** The program itself, for the MCP settings */
@@ -140,7 +141,7 @@ export async function startPictures(words: string, variants = 1, modelId?: strin
 }
 
 /** A picture to a 3D model. `modelId`: another model than the one picked. */
-export async function startModel(name: string, bytes: Uint8Array, title: string, preset: string, more: File[] = [], modelId?: string) {
+export async function startModel(name: string, bytes: Uint8Array, title: string, preset: string, more: File[] = [], modelId?: string, points = '') {
 	const model = modelId ? app.models.find((m) => m.id === modelId && isInstalled(m.id)) : pick3d();
 	if (!model) throw new Error('NO_MODEL');
 	const { plainPicture } = await import('./picture');
@@ -152,12 +153,13 @@ export async function startModel(name: string, bytes: Uint8Array, title: string,
 		await core.writeFile(id, `view-${i + 1}.${other ? 'png' : photo.name.split('.').pop()}`, kept);
 	}
 	const notes = plain?.small ? ['low_res'] : [];
-	return core.addJob({ id, kind: 'model', title, input, model: model.id, device: isInstalled(model.id)!.device, preset, seed: seed(), notes });
+	return core.addJob({ id, kind: 'model', title, input, model: model.id, device: isInstalled(model.id)!.device, preset, points, seed: seed(), notes });
 }
 
-/** The 3D model for new work: the one picked, or the best this computer can run */
-export function pick3d() {
-	const models = app.models.filter((m) => m.kind === '3d' && isInstalled(m.id));
+/** The 3D model for new work: the one picked, or the best this computer can run. `alone`: one that a single
+ * picture is enough for, with no other photos and no parts pointed at. */
+export function pick3d(alone = false) {
+	const models = app.models.filter((m) => m.kind === '3d' && isInstalled(m.id) && !(alone && (m.photos || m.points)));
 	return models.find((m) => m.id === app.chosen.model3d) ?? recommend(models, app.hw!, benchOf()) ?? models[0];
 }
 
@@ -270,7 +272,7 @@ export const benchOf = (): Bench | null => app.settings?.benchmark ?? null;
 /** How long a job should take on this computer, low and high; null for a model the catalog does not know. */
 export function jobExpected(job: Job): [number, number] | null {
 	const model = app.models.find((m) => m.id === job.model);
-	return model && app.hw ? fit(model, app.hw, benchOf(), model.presets.find((p) => p.id === job.preset)).seconds : null;
+	return model && app.hw ? fit(model, app.hw, benchOf(), askOf(model, job)).seconds : null;
 }
 
 /** How far a running job is, by the longer end of its estimate; it stops short of the end until the engine is done. */
