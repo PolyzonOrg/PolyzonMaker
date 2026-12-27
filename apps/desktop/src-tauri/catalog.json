@@ -1141,7 +1141,7 @@
 					"ref_seconds": 45,
 					"min_vram_mb": 7000,
 					"min_ram_mb": 12000,
-					"disk_gb": 12
+					"disk_gb": 17
 				},
 				{
 					"os": "windows",
@@ -1150,7 +1150,7 @@
 					"ref_seconds": 4500,
 					"min_vram_mb": 0,
 					"min_ram_mb": 16000,
-					"disk_gb": 8
+					"disk_gb": 12
 				},
 				{
 					"os": "linux",
@@ -1159,7 +1159,7 @@
 					"ref_seconds": 45,
 					"min_vram_mb": 7000,
 					"min_ram_mb": 12000,
-					"disk_gb": 12
+					"disk_gb": 17
 				},
 				{
 					"os": "macos",
@@ -1168,7 +1168,7 @@
 					"ref_seconds": 731,
 					"min_vram_mb": 0,
 					"min_ram_mb": 16000,
-					"disk_gb": 8
+					"disk_gb": 12
 				}
 			]
 		},
@@ -1262,7 +1262,7 @@
 					"ref_seconds": 55,
 					"min_vram_mb": 7400,
 					"min_ram_mb": 12000,
-					"disk_gb": 16
+					"disk_gb": 17
 				},
 				{
 					"os": "linux",
@@ -1271,7 +1271,7 @@
 					"ref_seconds": 55,
 					"min_vram_mb": 7400,
 					"min_ram_mb": 12000,
-					"disk_gb": 16
+					"disk_gb": 17
 				},
 				{
 					"os": "macos",
@@ -1541,7 +1541,7 @@
 					"ref_seconds": 90,
 					"min_vram_mb": 8000,
 					"min_ram_mb": 12000,
-					"disk_gb": 13
+					"disk_gb": 18
 				},
 				{
 					"os": "windows",
@@ -1550,7 +1550,7 @@
 					"ref_seconds": 10000,
 					"min_vram_mb": 0,
 					"min_ram_mb": 16000,
-					"disk_gb": 8
+					"disk_gb": 12
 				},
 				{
 					"os": "linux",
@@ -1559,7 +1559,7 @@
 					"ref_seconds": 90,
 					"min_vram_mb": 8000,
 					"min_ram_mb": 12000,
-					"disk_gb": 13
+					"disk_gb": 18
 				},
 				{
 					"os": "macos",
@@ -1568,7 +1568,7 @@
 					"ref_seconds": 1600,
 					"min_vram_mb": 0,
 					"min_ram_mb": 16000,
-					"disk_gb": 8
+					"disk_gb": 12
 				}
 			]
 		},
