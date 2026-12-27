@@ -237,8 +237,8 @@ fn checked(store: &Store, mut pack: Installed) -> Installed {
 /// Whether a model can start. Its record says it was installed once, not that its files are still there.
 fn whole(store: &Store, root: &Path, pack: &Installed) -> bool {
     match catalog::model(&pack.id).map(|m| m.runtime) {
-        Some(Runtime::Python { weights_bytes, packages, .. }) => {
-            python_in(&root.join("env")).exists() && same_packages(root, &packages) && repo_root(&root.join("repo")).is_some() && (weights_bytes == 0 || root.join(".step-weights").exists() && has_weights(root)) && mend_env(store, root)
+        Some(Runtime::Python { weights_bytes, packages, repo_url, .. }) => {
+            python_in(&root.join("env")).exists() && same_packages(root, &packages) && same_code(root, &repo_url) && (weights_bytes == 0 || root.join(".step-weights").exists() && has_weights(root)) && mend_env(store, root)
         }
         Some(Runtime::Native { exe, weights, .. }) => find_exe(&root.join("bin"), &exe).is_some() && weights.iter().all(|w| root.join("weights").join(&w.name).exists()),
         Some(Runtime::Plugin { code, weights, .. }) => {
@@ -254,6 +254,12 @@ fn whole(store: &Store, root: &Path, pack: &Installed) -> bool {
 /// put right in a later version, and a model installed before that needs it too.
 fn same_packages(root: &Path, packages: &[String]) -> bool {
     root.join(".step-packages").exists() && fs::read_to_string(root.join("requirements.txt")).is_ok_and(|had| had == packages.join("\n"))
+}
+
+/// Whether the engine's code is the commit this version names: GitHub calls the folder in its zip after it.
+fn same_code(root: &Path, repo_url: &str) -> bool {
+    let commit = repo_url.rsplit('/').next().unwrap_or_default();
+    repo_root(&root.join("repo")).is_some_and(|code| code.to_string_lossy().ends_with(commit))
 }
 
 fn has_weights(root: &Path) -> bool {
@@ -541,7 +547,8 @@ impl Install<'_> {
         fs::write(root.join("runner.py"), RUNNER).map_err(disk)?;
 
         // an install over a damaged model: what is gone is done again, and only that
-        if repo_root(&repo).is_none() {
+        let had_code = same_code(root, repo_url);
+        if !had_code {
             let _ = fs::remove_file(root.join(".step-repo"));
         }
         if !python_in(&env_dir).exists() {
@@ -552,8 +559,8 @@ impl Install<'_> {
         if !same_packages(root, packages) {
             let _ = fs::remove_file(root.join(".step-packages"));
         }
-        // new packages may read weights the old ones did not; what is there already is not fetched twice
-        if !has_weights(root) || !root.join(".step-packages").exists() {
+        // new packages or code may read weights the old ones did not; what is there already is not fetched twice
+        if !has_weights(root) || !had_code || !root.join(".step-packages").exists() {
             let _ = fs::remove_file(root.join(".step-weights"));
         }
         let earlier = fs::read(root.join("installed.json")).ok().and_then(|b| serde_json::from_slice::<Installed>(&b).ok());
@@ -1043,12 +1050,13 @@ pub fn install_for_tests(store: &Store, id: &str, device: &str) {
             put(root.join("bin").join(format!("{exe}{}", std::env::consts::EXE_SUFFIX)), "engine");
             weights.iter().for_each(|w| put(root.join("weights").join(&w.name), "weights"));
         }
-        Runtime::Python { packages, .. } => {
+        Runtime::Python { packages, repo_url, .. } => {
+            let code = format!("repo/code-{}/main.py", repo_url.rsplit('/').next().unwrap());
             put(python_in(&root.join("env")), "python");
             put(root.join("base").join(if cfg!(windows) { "python.exe" } else { "python3" }), "python");
             put(root.join("env/pyvenv.cfg"), &format!("home = {}\n", root.join("base").display()));
             put(root.join("requirements.txt"), &packages.join("\n"));
-            for file in [".step-packages", ".step-weights", "repo/code/main.py", "hf/hub/weights"] {
+            for file in [".step-packages", ".step-weights", code.as_str(), "hf/hub/weights"] {
                 put(root.join(file), "ok");
             }
         }
@@ -1404,11 +1412,11 @@ mod tests {
     fn a_model_installed_with_other_packages_than_this_version_names_asks_to_be_installed_again() {
         // the photo models of 0.3.2 to 0.3.6 could not start: their setuptools had no pkg_resources
         let (_d, s) = scratch();
-        let Runtime::Python { packages, .. } = catalog::model("vggt").unwrap().runtime else { panic!() };
+        let Runtime::Python { packages, repo_url, .. } = catalog::model("vggt").unwrap().runtime else { panic!() };
         record(&s, "vggt", "");
         let root = s.packs().join("vggt");
         env_pointing_at(&root, &python_in_folder(&s.packs(), "3.10.22").to_string_lossy());
-        fs::create_dir_all(root.join("repo/code")).unwrap();
+        fs::create_dir_all(root.join(format!("repo/map-anything-{}", repo_url.rsplit('/').next().unwrap()))).unwrap();
         fs::create_dir_all(root.join("hf/hub")).unwrap();
         for step in ["packages", "weights"] {
             fs::write(root.join(format!(".step-{step}")), "ok").unwrap();
@@ -1423,6 +1431,17 @@ mod tests {
             assert!(find(&s, "vggt").unwrap().broken, "{step}");
             fs::write(root.join(format!(".step-{step}")), "ok").unwrap();
         }
+    }
+
+    #[test]
+    fn a_model_installed_with_other_code_than_this_version_names_asks_to_be_installed_again() {
+        // up to 0.3.7 TripoSG's code held a part under Tencent's license, which its authors have since set apart
+        let (_d, s) = scratch();
+        install_for_tests(&s, "triposg", "cuda");
+        assert!(!find(&s, "triposg").unwrap().broken);
+        let repo = s.packs().join("triposg/repo");
+        fs::rename(repo_root(&repo).unwrap(), repo.join("TripoSG-fc5c40990181e2a756c4e0b1c2f4d6b5202faf8c")).unwrap();
+        assert!(find(&s, "triposg").unwrap().broken);
     }
 
     #[test]

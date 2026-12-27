@@ -67,9 +67,8 @@ sys.meta_path.insert(0, NoMatting())
 # pinned could run anything: what arrives is checked, from Hugging Face or its mirror alike. Made, and made
 # again for a new version of a model, by `node tools/bench/pins.mjs`.
 #
-# A model built by huggingface_hub's PyTorchModelHubMixin (VGGT, BriaRMBG) reads only these two, and
-# pytorch_model.bin where there is no model.safetensors: the other copies a repository holds of the same model
-# (VGGT-1B's model.pt, RMBG-1.4's .pth, .bin and ONNX ones) are never read.
+# A model built by huggingface_hub's PyTorchModelHubMixin (VGGT) reads only these two, and pytorch_model.bin
+# where there is no model.safetensors: the other copy its repository holds (VGGT-1B's model.pt) is never read.
 MIXIN = ["config.json", "model.safetensors"]
 PINS = {  # made by pins.mjs
     "tencent/Hunyuan3D-2mini": ("f90a0f7df7d5e6f71109cf333f6a95a0ae3194a6", {
@@ -134,10 +133,6 @@ PINS = {  # made by pins.mjs
         "Step1X-3D-Geometry-1300m/visual_eature_extractor/preprocessor_config.json": "git:051e8682efc08fe54a2f3ddf6bea75eaab55b04c",
         "Step1X-3D-Geometry-1300m/visual_encoder/config.json": "git:daf3fc91afc738206efa0ef001fd1fee4a49638f",
         "Step1X-3D-Geometry-1300m/visual_encoder/diffusion_pytorch_model.safetensors": "sha256:c07f8abe3af5db214e3341c9f23fb2351cb15591afdae0da8e835dfabc42e850",
-    }),
-    "briaai/RMBG-1.4": ("2ceba5a5efaec153162aedea169f76caf9b46cf8", {
-        "config.json": "git:a587b1fea5d4c20cc7be9ce8790300e414ebed9d",
-        "model.safetensors": "sha256:46ef7fe46f2ae284d8f1aaa24bfa5fca5ef25a34e2c7caa890a0029eb100e87f",
     }),
     "stabilityai/TripoSR": ("5b521936b01fbe1890f6f9baed0254ab6351c04a", {
         ".gitattributes": "git:3217fd3833103daf6f13706bda7ffd0f686f0ef6",
@@ -391,8 +386,7 @@ def hunyuan(a, clock):
 
 
 def triposg(a, clock):
-    root = Path(a.repo)
-    sys.path[:0] = [str(root), str(root / "scripts")]
+    sys.path.insert(0, a.repo)
     import numpy as np
     import torch
     import trimesh
@@ -400,25 +394,18 @@ def triposg(a, clock):
 
     if a.prefetch:
         fetch("VAST-AI/TripoSG")
-        fetch("briaai/RMBG-1.4", MIXIN)
+        fetch_cutter()
         return
-    weights, rmbg_dir = snapshot_download("VAST-AI/TripoSG"), snapshot_download("briaai/RMBG-1.4")  # offline: the pinned
-    # diso (the flash decoder's marching cubes) is a CUDA extension with no Windows wheels; without it
-    # TripoSG runs its own hierarchical decoder (scikit-image marching cubes) and never touches DiffDMC
-    sys.modules["diso"] = types.SimpleNamespace(DiffDMC=None)
-    from briarmbg import BriaRMBG
-    from image_process import prepare_image
+    weights = snapshot_download("VAST-AI/TripoSG")  # offline: the pinned
     from triposg.pipelines.pipeline_triposg import TripoSGPipeline
 
-    if a.device != "cuda":  # image_process.py calls .cuda() on its tensors
-        torch.Tensor.cuda = lambda t, *_, **__: t.to(a.device)
+    if a.device != "cuda":
         # inference_utils.py asks for device='cuda' outright, in float16, which max_pool3d may not do on a CPU
         zeros = torch.zeros
         torch.zeros = lambda *s, **k: zeros(*s, **({**k, "device": a.device, "dtype": torch.float32}
                                                    if k.get("device") == "cuda" else k))
     # TripoSG does not declare its stage order, which diffusers needs to offload one stage at a time
     TripoSGPipeline.model_cpu_offload_seq = "image_encoder_dinov2->transformer->vae"
-    rmbg = BriaRMBG.from_pretrained(rmbg_dir).to(a.device).eval()
     pipe = in_one_precision(torch, TripoSGPipeline.from_pretrained, weights, a.device)
     place(pipe, a.offload, a.device)
     if tight(a):  # the decoder asks about 17M grid points 50K at a time; at 2 GB that ran out of memory
@@ -426,8 +413,9 @@ def triposg(a, clock):
     free(torch, a.device)
     clock.mark("load")
     with torch.no_grad():
-        img = prepare_image(a.image, bg_color=np.array([1.0, 1.0, 1.0]), rmbg_net=rmbg)
+        img, _ = squared(cut_out(a.image), [])
         clock.mark("background")
+        # its flash decoder is Tencent's code under a license of its own, and needs diso, which has no Windows wheels
         out = pipe(image=img, generator=torch.Generator().manual_seed(a.seed),
                    num_inference_steps=50, guidance_scale=7.0, use_flash_decoder=False).samples[0]
     clock.mark("generate")
@@ -513,23 +501,19 @@ def parts_together(a, clock, code, load, weights, picture, count, **asked):
 def partcrafter(a, clock):
     """One picture to an object of --parts separate parts, made together (PartCrafter, built on TripoSG)."""
     sys.path.insert(0, a.repo)  # its weights' model_index.json names its classes as src.…
-    import numpy as np
     from huggingface_hub import snapshot_download
 
     if a.prefetch:
         fetch("wgsxm/PartCrafter")
-        fetch("briaai/RMBG-1.4", MIXIN)
+        fetch_cutter()
         return
-    weights, rmbg_dir = snapshot_download("wgsxm/PartCrafter"), snapshot_download("briaai/RMBG-1.4")  # offline: the pinned
+    weights = snapshot_download("wgsxm/PartCrafter")  # offline: the pinned
     # torch_cluster samples points for the encoder, which only training runs: a compiled extension with no
     # wheels for this torch, imported by the VAE's module all the same
     sys.modules["torch_cluster"] = types.SimpleNamespace(fps=None)
-    from src.models.briarmbg import BriaRMBG
     from src.pipelines import pipeline_partcrafter as code
-    from src.utils.image_utils import prepare_image
 
-    rmbg = BriaRMBG.from_pretrained(rmbg_dir).to(a.device).eval()
-    picture = lambda: prepare_image(a.image, bg_color=np.array([1.0, 1.0, 1.0]), rmbg_net=rmbg, device=a.device)
+    picture = lambda: squared(cut_out(a.image), [])[0]
     meshes = parts_together(a, clock, code, code.PartCrafterPipeline.from_pretrained, weights, picture, a.parts)
     part_scene(coloured_parts(meshes)).export(a.out)
     clock.mark("export")
@@ -569,12 +553,12 @@ def flexpart(a, clock):
         # the settings of its transformer are in its code; diffusers looks for them beside the weights
         shutil.copyfile(Path(a.repo) / "configs" / "flexpart_inference.json", Path(own) / "config.json")
         fetch("VAST-AI/TripoSG", ["vae/*", "image_encoder_dinov2/*", "feature_extractor_dinov2/*", "scheduler/*"])
+        fetch_cutter()
         return
     base = snapshot_download("VAST-AI/TripoSG")  # offline: the pinned
     # imported by its modules and never called in a run: training's sampler and a clean-up that is off
     sys.modules["torch_cluster"] = types.SimpleNamespace(fps=None)
     sys.modules["kiui.mesh_utils"] = types.SimpleNamespace(clean_mesh=None, decimate_mesh=None)
-    from PIL import Image
     from src.pipelines import pipeline_flexpart as code
     from src.schedulers import RectifiedFlowScheduler
 
@@ -593,7 +577,7 @@ def flexpart(a, clock):
             feature_extractor_dinov2=code.BitImageProcessor.from_pretrained(base, subfolder="feature_extractor_dinov2"),
             scheduler=RectifiedFlowScheduler.from_pretrained(base, subfolder="scheduler"))
 
-    img, points = squared(Image.open(a.image), a.points)
+    img, points = squared(cut_out(a.image), a.points)
     meshes = parts_together(a, clock, code, load, snapshot_download("gucci233/FlexPart"), lambda: img, len(points), points_prompt=points)
     # in the order they were pointed at, each in the colour its dot has on the page
     kept = [(m, PART_COLOURS[i % len(PART_COLOURS)]) for i, m in enumerate(meshes) if m is not None and len(m.faces)]
@@ -651,12 +635,12 @@ def step1x(a, clock):
     if a.prefetch:
         fetch("stepfun-ai/Step1X-3D", [f"{STEP1X}/*"])
         fetch("facebook/dinov2-with-registers-large", ["*.json"])  # its picture encoder's config
+        fetch_cutter()
         return
     import numpy as np
     import torch
     import trimesh
     from huggingface_hub import snapshot_download
-    from PIL import Image
     from skimage import measure
 
     pipe = in_one_precision(torch, step1x_code(), str(Path(snapshot_download("stepfun-ai/Step1X-3D")) / STEP1X), a.device)
@@ -665,7 +649,7 @@ def step1x(a, clock):
     place(pipe, "none" if a.offload == "none" else "sequential", a.device)
     free(torch, a.device)
     clock.mark("load")
-    picture = Image.open(a.image).convert("RGBA")
+    picture = cut_out(a.image).convert("RGBA")
     picture.putpixel((0, 0), (255, 255, 255, 0))  # with no clear pixel at all it would cut the background once more, with a model of its own
     with torch.no_grad():
         latents = pipe(picture, generator=torch.Generator().manual_seed(a.seed), num_inference_steps=50, guidance_scale=7.5, output_type="latent").mesh
@@ -740,6 +724,21 @@ def encoder_from_the_repo():
 
 
 CUTTER = "isnet-general-use"  # a second a photo on a processor, where BiRefNet takes many; what it leaves is looked at through all the photos
+
+
+def fetch_cutter():
+    import rembg
+    rembg.new_session(CUTTER)
+
+
+def cut_out(path):
+    """The photo without its background. The program has cut it already (`cut`); where that failed, CUTTER does it."""
+    from PIL import Image, ImageOps
+    picture = Image.open(path)
+    if picture.mode == "RGBA" and picture.getchannel("A").getextrema()[0] < 255:
+        return picture
+    import rembg
+    return rembg.remove(ImageOps.exif_transpose(picture).convert("RGB"), session=rembg.new_session(CUTTER))
 
 
 def upright_pngs(paths, folder):
@@ -849,9 +848,8 @@ def photos(a, clock):
     import trimesh
 
     if a.prefetch:
-        import rembg
         fetch(PHOTOS[a.variant][0], PHOTOS[a.variant][2])
-        rembg.new_session(CUTTER)  # fetches it
+        fetch_cutter()
         return
     import torch
     encoder_from_the_repo()

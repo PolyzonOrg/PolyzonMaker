@@ -257,9 +257,8 @@ def test_each_photo_model_fetches_its_own_weights(variant, weights, monkeypatch)
 
 
 def test_a_hub_model_takes_its_config_and_safetensors_and_none_of_its_other_copies(monkeypatch):
-    # PyTorchModelHubMixin (VGGT, BriaRMBG) reads config.json and model.safetensors, and pytorch_model.bin only
-    # where there is no model.safetensors: VGGT-1B's model.pt (5 GB) and RMBG-1.4's five other copies of its
-    # one model were downloaded for nothing
+    # PyTorchModelHubMixin (VGGT) reads config.json and model.safetensors, and pytorch_model.bin only
+    # where there is no model.safetensors: VGGT-1B's model.pt (5 GB) was downloaded for nothing
     got = []
     monkeypatch.setattr(runner, "fetch", lambda repo, patterns=None, **_: got.append((repo, patterns)))
     for name in ("numpy", "open3d", "trimesh", "torch"):
@@ -268,11 +267,37 @@ def test_a_hub_model_takes_its_config_and_safetensors_and_none_of_its_other_copi
     monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=lambda *_, **__: None))
     monkeypatch.setattr(sys, "path", list(sys.path))
     runner.photos(args(variant="vggt", prefetch=True), Clock())
-    runner.triposg(args(prefetch=True), Clock())
-    assert got == [("facebook/VGGT-1B", runner.MIXIN), ("VAST-AI/TripoSG", None), ("briaai/RMBG-1.4", runner.MIXIN)]
+    assert got == [("facebook/VGGT-1B", runner.MIXIN)]
     assert runner.MIXIN == ["config.json", "model.safetensors"]
-    for repo in ("facebook/VGGT-1B", "briaai/RMBG-1.4"):
-        assert set(runner.PINS[repo][1]) == set(runner.MIXIN), "what it takes is what is pinned"
+    assert set(runner.PINS["facebook/VGGT-1B"][1]) == set(runner.MIXIN), "what it takes is what is pinned"
+
+
+@pytest.mark.parametrize("engine, weights", [("triposg", "VAST-AI/TripoSG"), ("partcrafter", "wgsxm/PartCrafter"), ("flexpart", "gucci233/FlexPart"), ("step1x", "stepfun-ai/Step1X-3D")])
+def test_an_engine_of_one_photo_fetches_its_weights_and_the_free_cutter(engine, weights, tmp_path, monkeypatch):
+    # TripoSG's and PartCrafter's own cutter, RMBG-1.4, is not for commercial use: it is neither fetched nor run
+    got, sessions = [], []
+    monkeypatch.setattr(runner, "fetch", lambda repo, patterns=None, **_: got.append(repo) or str(tmp_path))
+    for name in ("numpy", "trimesh", "torch"):
+        monkeypatch.setitem(sys.modules, name, np if name == "numpy" else types.SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "rembg", types.SimpleNamespace(new_session=sessions.append))
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=lambda *_, **__: None))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs" / "flexpart_inference.json").write_text("{}")
+    getattr(runner, engine)(args(prefetch=True, repo=str(tmp_path)), Clock())
+    assert got[0] == weights and not any("RMBG" in repo for repo in got)
+    assert sessions == [runner.CUTTER]
+
+
+def test_a_photo_the_main_cut_failed_on_is_cut_by_the_small_one(tmp_path, monkeypatch):
+    done = []
+    monkeypatch.setitem(sys.modules, "rembg", types.SimpleNamespace(new_session=lambda name: name, remove=lambda image, session: done.append((image.mode, session)) or picture((20, 30, 60, 50))))
+    already, whole = str(tmp_path / "cut.png"), str(tmp_path / "photo.png")
+    picture((20, 30, 60, 50)).save(already)
+    picture((20, 30, 60, 50)).convert("RGB").save(whole)
+    assert runner.cut_out(already).getchannel("A").getbbox() == (30, 20, 50, 60) and not done, "cut before: taken as it is"
+    assert runner.cut_out(whole).getchannel("A").getbbox() == (30, 20, 50, 60)
+    assert done == [("RGB", runner.CUTTER)]
 
 
 @pytest.fixture
@@ -310,22 +335,21 @@ def crafter(tmp_path, monkeypatch):
             raise made
         return made
 
-    rmbg = types.SimpleNamespace(to=lambda device: types.SimpleNamespace(eval=lambda: "rmbg"))
     torch = types.SimpleNamespace(float16="half", float32="full", zeros=lambda *_, **__: None, no_grad=contextlib.nullcontext,
                                   Generator=lambda: types.SimpleNamespace(manual_seed=lambda seed: seed),
                                   cuda=types.SimpleNamespace(empty_cache=lambda: None))
     modules = {
         "torch": torch, "trimesh": types.SimpleNamespace(),
         "huggingface_hub": types.SimpleNamespace(snapshot_download=lambda repo, **_: f"hub/{repo}"),
-        "src.models.briarmbg": types.SimpleNamespace(BriaRMBG=types.SimpleNamespace(from_pretrained=lambda where: rmbg)),
         "src.pipelines.pipeline_partcrafter": calls.setdefault("code", types.SimpleNamespace(PartCrafterPipeline=Pipeline, hierarchical_extract_geometry=surface)),
-        "src.utils.image_utils": types.SimpleNamespace(prepare_image=lambda path, **options: calls.update(picture=(path, options)) or "picture"),
     }
-    for name in ("src", "src.models", "src.pipelines", "src.utils"):
+    for name in ("src", "src.pipelines"):
         monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
     for name, module in modules.items():
         monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.delitem(sys.modules, "torch_cluster", raising=False)
+    monkeypatch.setattr(runner, "cut_out", lambda path: picture((20, 30, 60, 50)))
+    monkeypatch.setitem(sys.modules, "rembg", types.SimpleNamespace(new_session=lambda name: name))
     monkeypatch.setattr(runner, "part_scene", lambda parts: types.SimpleNamespace(export=lambda path: calls.update(parts=parts, exported=path)))
     monkeypatch.setattr(runner, "fetch", lambda repo, patterns=None, **_: calls.setdefault("fetched", []).append((repo, patterns)))
     monkeypatch.setattr(sys, "path", list(sys.path))
@@ -336,9 +360,10 @@ def test_partcrafter_makes_the_parts_asked_for_from_one_picture(crafter):
     runner.partcrafter(args(parts=6, repo="pack/repo"), Clock())
     assert crafter["load"] == ("hub/wgsxm/PartCrafter", {"torch_dtype": "half"})
     assert crafter["all_in"] == "half", "tables the weights do not hold are made in full: a full one met a half layer in every part"
-    assert crafter["run"]["image"] == ["picture"] * 6, "the same picture once for each part"
+    pictures = crafter["run"]["image"]
+    assert len(pictures) == 6 and all(p is pictures[0] for p in pictures), "the same picture once for each part"
+    assert pictures[0].size == (48, 48) and pictures[0].getpixel((0, 0)) == (255, 255, 255), "the subject on a white square with room around it"
     assert crafter["run"]["attention_kwargs"] == {"num_parts": 6}
-    assert crafter["picture"][1]["device"] == "cuda"
     assert [p.area for p, _ in crafter["parts"]] == [5.0, 1.0], "a part that did not decode is left out"
     assert crafter["exported"] == "out.glb"
     assert "pack/repo" in sys.path, "its weights name its classes as src.…"
@@ -370,12 +395,11 @@ def test_a_part_with_no_surface_leaves_the_others_and_is_said(crafter, capsys):
 def test_partcrafter_on_the_processor_runs_in_full_precision_there(crafter):
     runner.partcrafter(args(parts=2, device="cpu"), Clock())
     assert crafter["load"][1] == {"torch_dtype": "full"}
-    assert crafter["picture"][1]["device"] == "cpu"
 
 
 def test_partcrafter_takes_its_whole_repository_and_the_small_background_cutter(crafter):
     runner.partcrafter(args(prefetch=True), Clock())
-    assert crafter["fetched"] == [("wgsxm/PartCrafter", None), ("briaai/RMBG-1.4", runner.MIXIN)]
+    assert crafter["fetched"] == [("wgsxm/PartCrafter", None)]
     assert "run" not in crafter
 
 
@@ -504,6 +528,7 @@ def test_step1x_takes_only_the_shapes_weights(monkeypatch):
     got = []
     monkeypatch.setattr(runner, "fetch", lambda repo, patterns=None, **_: got.append((repo, patterns)))
     monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(runner, "fetch_cutter", lambda: None)
     runner.step1x(args(prefetch=True), Clock())
     assert got == [("stepfun-ai/Step1X-3D", ["Step1X-3D-Geometry-1300m/*"]), ("facebook/dinov2-with-registers-large", ["*.json"])]
     assert all(name.startswith("Step1X-3D-Geometry-1300m/") for name in runner.PINS[got[0][0]][1])
@@ -529,24 +554,24 @@ def test_triposg_runs_in_one_precision_whatever_its_weights_leave_out(tmp_path, 
             return self
 
         def __call__(self, **options):
+            calls["run"] = options
             return types.SimpleNamespace(samples=[(np.zeros((3, 3)), np.array([[0, 1, 2]]))])
 
-    rmbg = types.SimpleNamespace(to=lambda device: types.SimpleNamespace(eval=lambda: "rmbg"))
-    torch = types.SimpleNamespace(float16="half", float32="full", zeros=lambda *_, **__: None, no_grad=contextlib.nullcontext, Tensor=type("Tensor", (), {}),
+    torch = types.SimpleNamespace(float16="half", float32="full", zeros=lambda *_, **__: None, no_grad=contextlib.nullcontext,
                                   Generator=lambda: types.SimpleNamespace(manual_seed=lambda seed: seed), cuda=types.SimpleNamespace(empty_cache=lambda: None))
     for name, module in {
         "torch": torch, "trimesh": types.SimpleNamespace(Trimesh=lambda *_: types.SimpleNamespace(export=lambda path: calls.update(exported=path))),
         "huggingface_hub": types.SimpleNamespace(snapshot_download=lambda repo, **_: f"hub/{repo}"),
-        "briarmbg": types.SimpleNamespace(BriaRMBG=types.SimpleNamespace(from_pretrained=lambda where: rmbg)),
-        "image_process": types.SimpleNamespace(prepare_image=lambda *_, **__: "picture"),
         "triposg": types.ModuleType("triposg"), "triposg.pipelines": types.ModuleType("triposg.pipelines"),
         "triposg.pipelines.pipeline_triposg": types.SimpleNamespace(TripoSGPipeline=Pipeline),
     }.items():
         monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(runner, "cut_out", lambda path: picture((20, 30, 60, 50)))
     runner.triposg(args(device=device), Clock())
     assert calls["load"] == ("hub/VAST-AI/TripoSG", {"torch_dtype": precision})
     assert calls["all_in"] == precision
+    assert calls["run"]["image"].size == (48, 48) and calls["run"]["use_flash_decoder"] is False, "the flash decoder is Tencent's code"
     assert calls["exported"] == "out.glb"
 
 

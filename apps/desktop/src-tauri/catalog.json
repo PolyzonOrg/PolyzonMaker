@@ -1078,7 +1078,7 @@
 				"torchvision": "0.22.1",
 				"engine": "triposg",
 				"cut": true,
-				"repo_url": "https://codeload.github.com/VAST-AI-Research/TripoSG/zip/fc5c40990181e2a756c4e0b1c2f4d6b5202faf8c",
+				"repo_url": "https://codeload.github.com/VAST-AI-Research/TripoSG/zip/a2fce33522cebc080247ad35ab811aeeedc19581",
 				"packages": [
 					"accelerate==1.15.0",
 					"anyio==4.16.0",
@@ -1131,7 +1131,7 @@
 					"rembg==2.0.69",
 					"onnxruntime==1.23.2"
 				],
-				"weights_bytes": 3000000000
+				"weights_bytes": 9098000000
 			},
 			"targets": [
 				{
@@ -1252,7 +1252,7 @@
 					"onnxruntime==1.23.2",
 					"timm==1.0.32"
 				],
-				"weights_bytes": 7250000000
+				"weights_bytes": 8401000000
 			},
 			"targets": [
 				{
@@ -1410,7 +1410,7 @@
 					"rembg==2.0.69",
 					"onnxruntime==1.23.2"
 				],
-				"weights_bytes": 4200000000
+				"weights_bytes": 5125000000
 			},
 			"targets": [
 				{
@@ -1531,7 +1531,7 @@
 					"rembg==2.0.69",
 					"onnxruntime==1.23.2"
 				],
-				"weights_bytes": 8352000000
+				"weights_bytes": 9504000000
 			},
 			"targets": [
 				{
