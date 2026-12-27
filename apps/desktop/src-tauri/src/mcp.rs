@@ -36,6 +36,7 @@ fn in_words(code: &str) -> String {
         "model_not_installed" => "That model is not installed. See maker_list_models and maker_install_model.",
         "model" => "There is no such model. See maker_list_models.",
         "preset" => "That model has no such preset. See maker_list_models.",
+        "points" => "FlexPart makes the parts you point at: pass points, 1 to 16 places on the picture, each [x, y] as shares of its width and height, from 0 to 1. Other models take no points.",
         "prompt_required" => "This model makes pictures from words: pass a prompt.",
         "model_needs_a_picture" => "This model makes 3D from a picture: pass image_path or picture_job.",
         "not_a_picture" => "That file is not a PNG, JPEG or WebP picture.",
@@ -209,13 +210,13 @@ fn query(pairs: &[(&str, Option<String>)]) -> String {
     q.finish()
 }
 
-/// The newest installed model of a kind, when the caller did not name one.
+/// The newest installed model of a kind, when the caller did not name one. Never one that must be pointed at parts.
 fn model_of(client: &Client, args: &Value, kind: &str) -> Result<String, String> {
     if let Some(model) = text(args, "model") {
         return Ok(model);
     }
     let installed = client.get("/v1/models")?;
-    let found = installed.as_array().and_then(|list| list.iter().find(|m| m["kind"] == kind));
+    let found = installed.as_array().and_then(|list| list.iter().find(|m| m["kind"] == kind && m["points"] != true));
     found
         .and_then(|m| m["id"].as_str())
         .map(String::from)
@@ -269,7 +270,12 @@ fn generate_model(client: &Client, args: &Value) -> Result<Vec<Value>, String> {
     };
     thread = text(args, "thread").or(thread);
     let seed = args["seed"].as_u64().map(|s| s.to_string());
-    let q = query(&[("model", Some(model)), ("preset", text(args, "preset")), ("seed", seed), ("title", text(args, "title")), ("thread", thread)]);
+    // [[0.3, 0.5], [0.7, 0.2]] as the API has it, "0.3,0.5;0.7,0.2"; what is not places the API refuses
+    let points = args["points"].as_array().map(|list| {
+        let place = |p: &Value| p.as_array().map_or(String::new(), |xy| xy.iter().map(Value::to_string).collect::<Vec<_>>().join(","));
+        list.iter().map(place).collect::<Vec<_>>().join(";")
+    });
+    let q = query(&[("model", Some(model)), ("preset", text(args, "preset")), ("points", points), ("seed", seed), ("title", text(args, "title")), ("thread", thread)]);
     let job = client.post(&format!("/v1/jobs?{q}"), &bytes)?;
     let seconds = args["timeout_seconds"].as_u64().unwrap_or(WAIT_SECONDS);
     Ok(say(wait(client, job["id"].as_str().unwrap_or(""), seconds)?))
@@ -423,6 +429,7 @@ fn tools() -> Value {
             "image_path": { "type": "string", "description": "A PNG, JPEG or WebP file" },
             "picture_job": { "type": "string", "description": "The id of a finished picture job" },
             "model": { "type": "string" }, "preset": { "type": "string", "description": "Where the model has them (maker_list_models): TRELLIS.2's detail, 512 or 1024; PartCrafter's number of parts, 2, 3, 4, 6 or 8, each part in its own colour" },
+            "points": { "type": "array", "items": { "type": "array", "items": { "type": "number" } }, "description": "FlexPart only: a place on each part to make, 1 to 16 of them, [x, y] as shares of the picture's width and height from its top left corner" },
             "seed": { "type": "integer" }, "title": { "type": "string" }, "thread": { "type": "string" }, "timeout_seconds": { "type": "integer" }
         }), &[]),
         tool("maker_list_jobs", "What has been made, newest first.", json!({ "limit": { "type": "integer" } }), &[]),
@@ -634,6 +641,23 @@ mod tests {
         assert_eq!(job["title"], "Кот");
         assert!(job["next"].as_str().unwrap().contains("maker_wait_job"));
         assert_eq!(tool(&s, "maker_status", json!({})).unwrap()["queued"], 1);
+    }
+
+    #[test]
+    fn parts_are_pointed_at_only_when_asked_for() {
+        let s = stand();
+        crate::packs::install_for_tests(&s.store, "flexpart", "cuda");
+        let path = s.store.data().join("robot.png");
+        fs::write(&path, PNG).unwrap();
+        let make = |more: Value| {
+            let mut args = json!({ "image_path": path, "timeout_seconds": 0 });
+            args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            tool(&s, "maker_generate_model", args)
+        };
+        assert_eq!(make(json!({})).unwrap()["model"], "trellis2", "the newest model, but it has to be pointed at parts");
+        let job = make(json!({ "model": "flexpart", "points": [[0.3, 0.5], [0.7, 0.25]] })).unwrap();
+        assert_eq!(s.client.get(&format!("/v1/jobs/{}", job["id"].as_str().unwrap())).unwrap()["points"], "0.3,0.5;0.7,0.25");
+        assert!(make(json!({ "model": "flexpart" })).unwrap_err().contains("points"));
     }
 
     #[test]

@@ -23,6 +23,7 @@ const WANTED = {
 	'tencent/Hunyuan3D-2.1': ['hunyuan3d-dit-v2-1/*'],
 	'VAST-AI/TripoSG': null,
 	'wgsxm/PartCrafter': null,
+	'gucci233/FlexPart': null,
 	'stepfun-ai/Step1X-3D': ['Step1X-3D-Geometry-1300m/*'],
 	'briaai/RMBG-1.4': MIXIN,
 	'stabilityai/TripoSR': null,

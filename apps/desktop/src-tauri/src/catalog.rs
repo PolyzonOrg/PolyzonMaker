@@ -94,6 +94,9 @@ pub struct Model {
     pub kind: String,
     #[serde(default)]
     pub presets: Vec<Preset>,
+    /// Makes the parts a person points at on the picture: its jobs say where they are (jobs.rs `points_fit`)
+    #[serde(default)]
+    pub points: bool,
     pub runtime: Runtime,
     #[serde(default)]
     pub targets: Vec<Target>,

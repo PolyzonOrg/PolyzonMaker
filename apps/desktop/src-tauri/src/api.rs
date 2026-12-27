@@ -156,7 +156,7 @@ impl Door {
                 let model = catalog::model(&p.id);
                 let presets: Vec<&str> = model.iter().flat_map(|m| m.presets.iter().map(|x| x.id.as_str())).collect();
                 let kind = if p.kind.is_empty() { model.as_ref().map_or("picture", |m| m.kind.as_str()) } else { &p.kind };
-                json!({ "id": p.id, "kind": kind, "device": p.device, "presets": presets })
+                json!({ "id": p.id, "kind": kind, "device": p.device, "presets": presets, "points": model.as_ref().is_some_and(|m| m.points) })
             })
             .collect();
         Reply::Json(200, json!(rows))
@@ -283,6 +283,9 @@ impl Door {
         if known.as_ref().is_some_and(|m| !m.presets.is_empty()) && preset.is_none() {
             return fail(400, "preset");
         }
+        if !crate::jobs::points_fit(known.as_ref(), text("points")) {
+            return fail(400, "points");
+        }
         let id = store::random_id();
         let input = if prompt.is_empty() {
             match self.keep_picture(&id, body) {
@@ -303,6 +306,7 @@ impl Door {
             model: model.into(),
             device: pack.device,
             preset: preset.map_or(String::new(), |p| p.id.clone()),
+            points: text("points").into(),
             seed: text("seed").parse().unwrap_or_else(|_| u64::from(store::now() as u32)),
             ..Job::default()
         };
@@ -625,6 +629,21 @@ mod tests {
         assert_eq!(refused("/v1/jobs?model=trellis2", b"this is not a picture").0, 415);
         assert_eq!(refused("/v1/jobs?model=trellis2&preset=9000", PNG), (400, json!({ "error": "preset" })));
         assert_eq!(s.ask("GET", "/v1/jobs", b"").1, json!([]));
+    }
+
+    #[test]
+    fn a_model_of_pointed_parts_is_told_where_they_are() {
+        let s = Stand::new();
+        s.install("flexpart", "cuda");
+        s.install("triposg", "cuda");
+        let (status, job) = s.ask("POST", "/v1/jobs?model=flexpart&points=0.3%2C0.5%3B0.7%2C0.2", PNG);
+        assert_eq!((status, job["points"].as_str()), (201, Some("0.3,0.5;0.7,0.2")), "{job}");
+        for wrong in ["/v1/jobs?model=flexpart", "/v1/jobs?model=flexpart&points=30%2C50", "/v1/jobs?model=triposg&points=0.3%2C0.5"] {
+            assert_eq!(s.ask("POST", wrong, PNG), (400, json!({ "error": "points" })), "{wrong}");
+        }
+        assert_eq!(s.ask("GET", "/v1/jobs", b"").1.as_array().unwrap().len(), 1, "a refused job leaves nothing");
+        let (_, list) = s.ask("GET", "/v1/models", b"");
+        assert!(list.as_array().unwrap().iter().all(|m| m["points"] == (m["id"] == "flexpart")), "{list}");
     }
 
     #[test]

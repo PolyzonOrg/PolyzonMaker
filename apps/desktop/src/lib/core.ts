@@ -116,6 +116,8 @@ export interface Job {
 	model: string;
 	device: string;
 	preset: string;
+	/** Where on the picture its parts are, as points.ts writes them; empty or none for a model not pointed at any */
+	points?: string;
 	seed: number;
 	state: JobState;
 	stage: string;

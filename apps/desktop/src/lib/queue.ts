@@ -2,7 +2,7 @@
  * The generation queue as the person sees it: the engine runs one job at a time, the oldest waiting
  * one next (jobs.rs `work`), so a night's or a day's work can be lined up and left.
  */
-import { fit, type Bench, type Hardware, type Model } from './catalog';
+import { askOf, fit, type Bench, type Hardware, type Model } from './catalog';
 import type { Job } from './core';
 import { lang, t } from './i18n.svelte';
 
@@ -23,7 +23,7 @@ export function queue(jobs: Job[], models: Model[], hw: Hardware, bench: Bench |
 	const waiting = jobs.filter((j) => j.state === 'queued').sort((a, b) => place(a) - place(b));
 	const places = [...running, ...waiting].map((job): Place => {
 		const model = models.find((m) => m.id === job.model);
-		const whole = model ? fit(model, hw, bench, model.presets.find((p) => p.id === job.preset)).seconds : null;
+		const whole = model ? fit(model, hw, bench, askOf(model, job)).seconds : null;
 		const spent = RUNNING.includes(job.state) && job.started ? Math.max(now / 1000 - job.started, 0) : 0;
 		return { job, running: RUNNING.includes(job.state), seconds: whole && [Math.max(whole[0] - spent, 0), Math.max(whole[1] - spent, 0)] };
 	});

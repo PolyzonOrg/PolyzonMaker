@@ -33,6 +33,8 @@ export interface Model {
 	photos?: boolean;
 	/** Makes the thing as separate parts: its presets are how many, the first the default. */
 	parts?: boolean;
+	/** Makes the parts the person points at on the photo (points.ts). */
+	points?: boolean;
 	quality: number;
 	summary: { en: string; ru: string };
 	publisher: string;
@@ -69,6 +71,10 @@ const OFFLOAD: Record<Offload, { share: number; slower: number }> = {
 
 /** Only a card with memory of its own has anything to move out of it. */
 const OWN_MEMORY: Device[] = ['cuda', 'vulkan'];
+
+/** A pointed-parts model's `ref_seconds` is for this many parts, and this share of it is there however few they are. */
+const PARTS_TIMED = 4;
+const PARTS_BASE = 0.25;
 
 /** The fastest step of the ladder that fits `vram` of the `need` a model has on the card. */
 function offloadStep(model: Model, device: Device, vram: number, need: number): Offload | null {
@@ -312,6 +318,13 @@ function band(seconds: number): Band {
 }
 
 /** The best way to run `model` on this machine. */
+/** What a job asks of its model, for its estimate: a preset, or as many parts as were pointed at. */
+export function askOf(model: Model, { preset, points }: { preset: string; points?: string }): Preset | undefined {
+	if (!model.points) return model.presets.find((p) => p.id === preset);
+	const parts = points ? points.split(';').length : PARTS_TIMED;
+	return { id: '', args: [], time_factor: PARTS_BASE + ((1 - PARTS_BASE) * parts) / PARTS_TIMED, vram_factor: 1 };
+}
+
 export function fit(model: Model, hw: Hardware, bench: Bench | null, preset?: Preset): Fit {
 	const devices = devicesOf(hw);
 	const vulkan = vulkanCard(hw);
@@ -380,12 +393,12 @@ export const before = (a: number[], b: number[]) => {
  * The one model to offer first: the best one ready within the half hour, one tested on this kind of machine
  * before an untried one, then the quicker; the quickest only when none is ready that soon. Offered first for
  * being quick, TripoSR was rated bad every time (reports 11-14..12-01). A license with holes in it is never the
- * default (TZ §6), nor a model that makes parts: how many is the person's own choice.
+ * default (TZ §6), nor a model that makes parts: how many, or which, is the person's own choice.
  */
 export function recommend(models: Model[], hw: Hardware, bench: Bench | null): Model | null {
 	// a plugin's model is the person's own pick: its quality and times are its author's word
 	const usable = models
-		.filter((m) => m.kind === '3d' && !m.regions_excluded.length && !m.plugin && !m.parts)
+		.filter((m) => m.kind === '3d' && !m.regions_excluded.length && !m.plugin && !m.parts && !m.points)
 		.map((m) => ({ m, f: fit(m, hw, bench) }))
 		.filter(({ f }) => f.band !== 'no');
 	const rank = ({ m, f }: { m: Model; f: Fit }) => [+soon(f), soon(f) ? m.quality : 0, +(f.target?.status === 'tested'), -(f.seconds?.[0] ?? 0)];
@@ -543,6 +556,7 @@ const KNOWN: Record<string, string> = {
 	'VAST-AI/TripoSG': 'triposg',
 	'stepfun-ai/Step1X-3D': 'step1x',
 	'wgsxm/PartCrafter': 'partcrafter',
+	'gucci233/FlexPart': 'flexpart',
 	'tencent/Hunyuan3D-2mini': 'hunyuan-mini',
 	'tencent/Hunyuan3D-2': 'hunyuan-2',
 	'tencent/Hunyuan3D-2.1': 'hunyuan-2-1',

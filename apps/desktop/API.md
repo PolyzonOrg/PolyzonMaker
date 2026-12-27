@@ -13,7 +13,7 @@ Authorization: Bearer YOUR_KEY
 | Request | What it does |
 | --- | --- |
 | `GET /v1/status` | Version, whether Polyzon Maker is busy, how many jobs wait |
-| `GET /v1/models` | Installed models with their `kind` (`3d`, `picture`) and presets |
+| `GET /v1/models` | Installed models with their `kind` (`3d`, `picture`), presets and whether they need `points` |
 | `POST /v1/jobs` | Starts a job, see below |
 | `GET /v1/jobs` | All jobs, newest first |
 | `GET /v1/jobs/{id}` | One job: `state`, `stage`, `error`, `seconds`, `output` |
@@ -44,7 +44,9 @@ curl -X POST -H "Authorization: Bearer YOUR_KEY" \
 
 `model` is required. `preset`, `seed`, `title` and `thread` are optional; `thread` adds the job to an
 earlier generation, so that it shows as one row in Polyzon Maker. The answer is `201` with the job.
-Ask for it until `state` is one of `succeeded`, `failed`, `cancelled`, then take the file:
+FlexPart also needs `points`: a place on each part to make, 1 to 16 of them, `x,y;x,y` as shares of the picture's
+width and height from its top left corner, such as `points=0.3,0.5;0.7,0.2`. Other models take none.
+Ask for the job until `state` is one of `succeeded`, `failed`, `cancelled`, then take the file:
 
 ```
 curl -H "Authorization: Bearer YOUR_KEY" -o cat.glb \
@@ -108,7 +110,7 @@ Errors come as `{"error": "code"}`.
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| 400 | `prompt_required`, `model_needs_a_picture`, `preset` | The request does not fit the model |
+| 400 | `prompt_required`, `model_needs_a_picture`, `preset`, `points` | The request does not fit the model |
 | 401 | `key` | The key is missing or wrong |
 | 403 | `host` | The request did not come to `127.0.0.1` or `localhost` |
 | 404 | `job`, `file`, `route` | No such job, file or address |

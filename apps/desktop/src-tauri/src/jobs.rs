@@ -57,6 +57,9 @@ pub struct Job {
     pub model: String,
     pub device: String,
     pub preset: String,
+    /// Where on the picture its parts are, for a model that is pointed at them: "x,y;x,y", shares of the
+    /// picture's width and height, as runner.py `places` reads them
+    pub points: String,
     pub seed: u64,
     /// queued, preparing, running, finalizing, succeeded, failed, cancelled, interrupted
     pub state: String,
@@ -151,6 +154,9 @@ impl Jobs {
 
     /// Queues a job. The same `id` twice is one job (TZ §9.3).
     pub fn add(&self, mut job: Job) -> Result<Job, String> {
+        if !points_fit(catalog::model(&job.model).as_ref(), &job.points) {
+            return Err("points".into());
+        }
         let mut q = self.queue.lock().unwrap();
         if let Some(same) = q.jobs.iter().find(|j| j.id == job.id) {
             return Ok(same.clone());
@@ -1007,6 +1013,15 @@ fn preset_args<'a>(model: &'a Model, job: &Job) -> &'a [String] {
     model.presets.iter().find(|p| p.id == job.preset).or(model.presets.first()).map_or(&[][..], |p| &p.args[..])
 }
 
+/// A model of pointed parts needs 1 to 16 places on the picture, and no other model takes any.
+pub fn points_fit(model: Option<&Model>, points: &str) -> bool {
+    if !model.is_some_and(|m| m.points) {
+        return points.is_empty();
+    }
+    let share = |v: &str| v.parse::<f64>().is_ok_and(|v| (0.0..=1.0).contains(&v));
+    points.split(';').count() <= 16 && points.split(';').all(|p| p.split_once(',').is_some_and(|(x, y)| share(x) && share(y)))
+}
+
 /// Does another seed give another result? Models without sampling give the same again.
 fn seeded(model: &Model) -> bool {
     !matches!(&model.runtime, Runtime::Python { engine, .. } if engine == "triposr" || engine == "photos")
@@ -1062,6 +1077,9 @@ fn python(root: &Path, engine: &str, image: &Path, out: &Path, job: &Job, gentle
     c.arg("--image").arg(image).arg("--out").arg(out);
     if engine != "cut" {
         c.args(["--device", &job.device, "--seed", &job.seed.to_string()]);
+        if !job.points.is_empty() {
+            c.args(["--points", &job.points]);
+        }
     }
     packs::cache_env(&mut c, root, false);
     c.env("HF_HUB_OFFLINE", "1"); // weights are on disk: a generation touches no network (TZ FR-13)
@@ -1416,6 +1434,18 @@ mod tests {
         assert_eq!(preset_args(&model("partcrafter"), &job("")), ["--parts", "4"]);
         assert_eq!(preset_args(&model("trellis2"), &job("1024")), ["--res", "1024"]);
         assert!(preset_args(&model("triposg"), &job("512")).is_empty(), "a model without presets hears none");
+    }
+
+    #[test]
+    fn a_model_of_pointed_parts_needs_places_on_the_picture_and_no_other_takes_them() {
+        let fit = |id: &str, points: &str| points_fit(catalog::model(id).as_ref(), points);
+        assert!(fit("flexpart", "0.25,0.5;1,0"));
+        assert!(fit("flexpart", &vec!["0.5,0.5"; 16].join(";")));
+        for wrong in ["", ";", "0.5", "0.5,1.2", "-0.1,0.5", "NaN,0.5", "a,b", "0.1,0.2,0.3", &vec!["0.5,0.5"; 17].join(";")] {
+            assert!(!fit("flexpart", wrong), "{wrong}");
+        }
+        assert!(fit("triposg", "") && !fit("triposg", "0.5,0.5"));
+        assert!(fit("someone-elses-model", ""));
     }
 
     #[test]

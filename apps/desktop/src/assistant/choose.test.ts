@@ -60,6 +60,7 @@ describe('the generator the assistant takes', () => {
 		const crafter = model('partcrafter', 3, [target({ device: 'cuda', ref_seconds: 100, min_vram_mb: 8000 })], { parts: true, presets: parts });
 		expect(pick([crafter, triposg])).toBe('triposg');
 		expect(pick([crafter])).toBeNull();
+		expect(pick([model('flexpart', 9, [target({ device: 'cuda', ref_seconds: 10, min_vram_mb: 3000 })], { points: true })])).toBeNull();
 	});
 
 	it('is nothing when nothing is installed', () => {
