@@ -410,6 +410,7 @@ impl Api {
     }
 
     /// The window died: whoever waits for its answer hears so at once, and new calls wait until it listens again.
+    #[cfg(any(target_os = "linux", test))]
     pub fn window_is_gone(&self) {
         self.window_ready.store(false, Ordering::Relaxed);
         self.waiting.lock().unwrap().clear();
