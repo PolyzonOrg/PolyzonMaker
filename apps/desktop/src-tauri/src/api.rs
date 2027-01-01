@@ -409,6 +409,12 @@ impl Api {
         self.window_ready.store(true, Ordering::Relaxed);
     }
 
+    /// The window died: whoever waits for its answer hears so at once, and new calls wait until it listens again.
+    pub fn window_is_gone(&self) {
+        self.window_ready.store(false, Ordering::Relaxed);
+        self.waiting.lock().unwrap().clear();
+    }
+
     /// The window's answer to a call that `Tell::Tool` carried; one nobody waits for any more is dropped.
     pub fn answered(&self, id: &str, value: Value) {
         if let Some(waiter) = self.waiting.lock().unwrap().remove(id) {
@@ -576,6 +582,25 @@ mod tests {
         assert_eq!(s.ask("POST", "/v1/tools/format-disk", b"").0, 404, "only the calls the window knows");
         assert_eq!(s.ask("POST", "/v1/tools/set", b"{not json").0, 400);
         s.api.answered("nobody", json!({})); // a late answer changes nothing
+    }
+
+    #[test]
+    fn a_window_that_dies_answers_its_callers_at_once() {
+        let s = Stand::new();
+        s.api.window_is_ready();
+        thread::scope(|scope| {
+            let call = scope.spawn(|| s.ask("POST", "/v1/cad/status", b"{}"));
+            while s.asked.lock().unwrap().pop().is_none() {
+                thread::sleep(Duration::from_millis(5));
+            }
+            let died = std::time::Instant::now();
+            s.api.window_is_gone();
+            let (status, value) = call.join().unwrap();
+            assert_eq!((status, value["error"].as_str()), (504, Some("window_silent")));
+            assert!(died.elapsed() < Duration::from_secs(5), "not after the whole wait");
+        });
+        assert_eq!(s.ask("POST", "/v1/cad/status", b"{}").0, 504, "nobody is asked until the page is back");
+        assert!(s.asked.lock().unwrap().is_empty());
     }
 
     #[test]

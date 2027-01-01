@@ -36,6 +36,8 @@ ureq = { version = "3", default-features = false, features = ["native-tls", "gzi
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "zip"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# the one wry uses: to hear that the page process died
+webkit2gtk = { version = "=2.0.2", features = ["v2_20"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "json"] }
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "zip"] }
 
