@@ -4,6 +4,7 @@ import { onDestroy, tick } from 'svelte';
 import { pictures } from '../lib/scad';
 import type { Look } from '../studio/chat/scad-run';
 import { go } from '../lib/state.svelte';
+import { whileBusy } from '../lib/wait';
 import { applyEdits } from './source';
 import { partLines, partReport, report, type BuildState } from './report';
 import { stlOf, type BuiltPart } from './client';
@@ -36,7 +37,6 @@ export function openCad(open: CadDesk) {
 	});
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The part lines a model was last told: after a change it hears what changed. */
 let told: Map<string, string> | undefined;
@@ -52,13 +52,13 @@ function answer(d: CadDesk, changes: boolean) {
 /** Waits for the build to stand still, up to what a client will sit through. */
 async function built(d: CadDesk, changes: boolean) {
 	await tick();
-	for (let waited = 0; d.read().compiling && waited < 45_000; waited += 50) await sleep(50);
+	await whileBusy(() => d.read().compiling, 45_000);
 	return answer(d, changes);
 }
 
 async function open(args: Record<string, unknown>) {
 	go('cad');
-	for (let waited = 0; !desk && waited < 15_000; waited += 100) await sleep(100);
+	await whileBusy(() => !desk, 15_000);
 	if (!desk) throw new Error('The CAD page did not open.');
 	const d = desk;
 	const example = d.examples().find((e) => e.id === args.example);

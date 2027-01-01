@@ -336,6 +336,25 @@ fn program_delete(store: State<Arc<Store>>, id: String) -> Result<()> {
     programs::delete(&store, &id)
 }
 
+/// WebKitGTK leaves a blank window behind when its page process dies: the page is loaded again. The queue lives
+/// here and the CAD page keeps its program, so nothing typed is lost.
+#[cfg(target_os = "linux")]
+fn reload_when_it_dies(window: &tauri::WebviewWindow) {
+    use webkit2gtk::WebViewExt;
+    let app = window.app_handle().clone();
+    let _ = window.with_webview(move |webview| {
+        let last = std::cell::Cell::new(None::<std::time::Instant>);
+        webview.inner().connect_web_process_terminated(move |view, reason| {
+            eprintln!("the window's page process died: {reason:?}");
+            app.state::<Api>().window_is_gone();
+            // a page that dies as soon as it is back would only blink forever
+            if last.replace(Some(std::time::Instant::now())).is_none_or(|t| t.elapsed() > Duration::from_secs(10)) {
+                view.reload();
+            }
+        });
+    });
+}
+
 /// The window has started listening for calls that come through the local API.
 #[tauri::command]
 fn tools_ready(api: State<Api>) {
@@ -676,6 +695,18 @@ fn main() {
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
+    // Before 2.54 WebKitGTK's in-place WebAssembly interpreter now and then writes through a stray pointer in a long
+    // CAD build, and the page process dies; WebKit has reworked it since (bugs.webkit.org/312339). Its older
+    // interpreter aborts on C++ exceptions. So nothing is interpreted: each function is compiled as it is first
+    // called, once, which on a small processor is faster too.
+    #[cfg(target_os = "linux")]
+    if unsafe { webkit2gtk::ffi::webkit_get_minor_version() } < 54 {
+        for tier in ["JSC_useWasmIPInt", "JSC_useWasmLLInt", "JSC_useOMGJIT"] {
+            if std::env::var_os(tier).is_none() {
+                std::env::set_var(tier, "0");
+            }
+        }
+    }
     tauri::Builder::default()
         // a second copy would run a second queue over the same folders: it hands over to the first
         .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show(app)))
@@ -747,6 +778,8 @@ fn main() {
             // stays there, as it was.
             let in_tray = tray::came_back(app.state::<Arc<Store>>().data()) && tray::holds(app.handle());
             if let Some(window) = app.get_webview_window("main") {
+                #[cfg(target_os = "linux")]
+                reload_when_it_dies(&window);
                 tray::fit(&window);
                 if !in_tray {
                     let _ = window.show();
