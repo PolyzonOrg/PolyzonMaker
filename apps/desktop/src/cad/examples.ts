@@ -159,11 +159,20 @@ return { seat, legs, back }
 	{
 		id: 'lamp',
 		label: { en: 'Lamp', ru: 'Лампа' },
-		code: `const foot = lathe([[0, 0], [90, 0], [92, 6], [40, 16], [12, 26], [0, 26]]).color('brass')
-const stem = bar([[0, 0, 20], [0, 0, 180], [40, 0, 300], [120, 0, 340]], 6).color('brass')
-const shade = lathe([[10, 60], [34, 60], [76, 0], [72, 0], [30, 56], [10, 56]]).rot(0, 180, 0).mid(120, 0, 310).color('white')
-const bulb = ball(22).mid(120, 0, 306).color('yellow')
-return { foot, stem, shade, bulb }
+		code: `const foot = lathe([[0, 0], [86, 0], [90, 4], [90, 12], [84, 18], [20, 22], [14, 30], [0, 30]]).color('dark')
+const button = cyl(9, 5).round(1.5, 'top').on(foot, 'top', 0, -56, 7).color('brass')
+const stem = cyl(6, 262).at(0, 0, 26).color('brass')
+const arm = rod([0, 0, 290], [0, -146, 372], 5).color('brass')
+const joint = cyl(13, 24).round(2).rot(0, 90, 0)
+const joints = group(joint.mid(0, 0, 290), joint.mid(0, -146, 372)).color('dark')
+const knobs = cyl(9, 8).rot(0, 90, 0).cut(cyl(1.2, 12).rot(0, 90, 0).mid(0, 9, 0).around(10, 'x', [0, 0, 0])).mid(16, 0, 290).color('brass')
+// the shade opens downwards, over the bulb
+const shade = lathe([[0, 88], [20, 88], [24, 82], [28, 62], [86, 0], [83.5, 0], [25.5, 60], [21, 80], [0, 84]]).at(0, -146, 272).color('white')
+const vents = cyl(2.5, 80).rot(0, 90, 0).mid(0, 0, 73)
+const top = shade.cut(vents.row(1).at(0, -146, 343), vents.rot(0, 0, 90).at(0, -146, 343))
+const socket = cyl(13, 28).at(0, -146, 328).color('dark')
+const bulb = lathe([[0, 0], [15, 4], [22, 15], [22, 24], [13, 42], [11, 50], [0, 50]], true).at(0, -146, 280).color('yellow')
+return { foot, button, stem, arm, joints, knobs, shade: top, socket, bulb }
 `
 	},
 	{
@@ -246,12 +255,23 @@ return { stripe, window, door, wings, winglet, pylon, nacelle, intake, fan, tail
 	{
 		id: 'rocket',
 		label: { en: 'Rocket', ru: 'Ракета' },
-		code: `const hull = lathe([[0, 0], [60, 0], [60, 420], [50, 520], [26, 600], [0, 640]], false).color('white')
-const stripe = hull.patch(box(200, 200, 40).at(0, 0, 330), .6, 'red')
-const fins = wing(110, 120, 40, { sweep: 90, thick: .08 }).rot(90, 0, 0).mid(115, 0, 56).around(4).color('red')
-const nozzle = cone(28, 44, 50).rot(180, 0, 0).at(0, 0, -44).color('dark')
-const window = cyl(16, 2).on(hull, 'front', 0, 120).color('glass')
-return { stripe, fins, nozzle, window }
+		code: `const stage1 = cyl(40, 400).at(0, 0, 40).color('white')
+const skirt = lathe([[0, 22], [41, 22], [42, 26], [42, 62], [40, 66], [0, 66]]).color('dark')
+const joint = cyl(40.4, 44).cut(box(3, 8, 30).at(0, 40, 7).around(36)).at(0, 0, 440).color('dark')
+const stage2 = cyl(40, 96).at(0, 0, 484).color('white')
+// the fairing is wider than the stages and comes to a round point
+const fairing = lathe([[0, 0], [40, 0], [50, 18], [50, 92], [47, 118], [39, 146], [26, 170], [12, 184], [0, 188]]).at(0, 0, 580).color('white')
+const seam = fairing.patch(box(1.2, 120, 260).mid(0, 0, 680), .4, 'gray')
+const bands = group(...[140, 250, 360, 530].map((z) => pipe(40.5, 1.5, 3).at(0, 0, z))).color('gray')
+const stripe = stage1.patch(box(120, 120, 16).at(0, 0, 404), .5, 'red')
+// nine engines: a bell opens downwards
+const bell = lathe([[4, 34], [5, 24], [9, 9], [11, 0], [9.8, 0], [7.8, 9], [3.8, 24], [2.5, 34]])
+const engines = bell.x(27).around(8).add(bell).z(-4).color('steel')
+const fins = profile('x', [[0, 0], [0, 110], [18, 92], [46, 22], [46, 0]], 4, 1).mid(0, 60, 82).around(4).turn(45, 'z', [0, 0, 0]).color('red')
+const grid = box(36, 4, 30).cut(box(5, 9, 5).grid(4, 1, 8, 1).z(3), box(5, 9, 5).grid(4, 1, 8, 1).z(11), box(5, 9, 5).grid(4, 1, 8, 1).z(19))
+const grids = grid.rot(0, 0, 90).mid(0, 0, 0).rot(0, 90, 0).mid(0, 58, 424).around(4).color('steel')
+const ducts = box(7, 6, 330, 2).at(0, 41, 84).both('y').color('gray')
+return { stage1, skirt, joint, stage2, fairing, seam, bands, stripe, engines, fins, grids, ducts }
 `
 	},
 	{

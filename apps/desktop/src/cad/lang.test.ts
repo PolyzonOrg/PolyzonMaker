@@ -155,6 +155,21 @@ describe('shaping', () => {
 		expect(volume(parts[0])).toBeCloseTo(40 * 40 * 5 - 4 * hole, 0);
 	});
 
+	it('a cut that takes some copies whole leaves the others', async () => {
+		for (const pin of ['cyl(2, 10)', 'wing(6, 4)']) {
+			const { parts } = await build(`return ${pin}.x(20).around(8).cut(box(100, 100, 100).at(50.5, 0, -50))`);
+			expect(parts.length, pin).toBeGreaterThan(2);
+			expect(parts.length, pin).toBeLessThan(8);
+			for (const p of parts) expect(Number.isFinite(box(p).min[0]), pin).toBe(true);
+			const kept = await build(`return ${pin}.x(20).around(8).keep(box(100, 100, 100).at(50.5, 0, -50))`);
+			expect(kept.parts.length, pin).toBeLessThan(8);
+		}
+	});
+
+	it('says so when a cut takes everything', async () => {
+		for (const s of ['box(4, 4, 4)', 'wing(6, 4)']) await expect(build(`const a = ${s}\nreturn a.cut(box(90, 90, 90).z(-40))`)).rejects.toThrow(/line 2.*\.cut took all of it/);
+	});
+
 	it('hole stops at its depth', async () => {
 		const { parts } = await build('return box(40, 40, 20).hole(4, [[0, 0]], 10)');
 		expect(volume(parts[0])).toBeCloseTo(40 * 40 * 20 - Math.PI * 4 * 10, 0);

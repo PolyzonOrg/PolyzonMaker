@@ -375,12 +375,18 @@ export function language(ctx: LangContext) {
 		}
 		cut(...tools: Part[]) {
 			const list = tools.flatMap((t) => partArg('.cut', t).bodies);
-			return this.each((s) => list.reduce((left, t) => left.cut(t.shape as never) as Shape, s));
+			return this.each((s) => list.reduce((left, t) => left.cut(t.shape as never) as Shape, s)).kept('.cut took all of it');
 		}
 		/** What this one and `other` share. */
 		keep(other: Part) {
 			const tool = partArg('.keep', other).bodies;
-			return this.each((s) => s.intersect(api.union(tool.map((b) => b.shape)) as never) as Shape);
+			return this.each((s) => s.intersect(api.union(tool.map((b) => b.shape)) as never) as Shape).kept('.keep: the two share nothing');
+		}
+		/** Without the bodies that came out empty, as a blade of a rotor a cut takes whole: an empty one has no size, and nothing after it works. */
+		private kept(nothing: string) {
+			const bodies = this.bodies.filter(({ shape }) => (isMesh(shape) ? Number.isFinite(shape.boundingBox.bounds[0][0]) : shape.faces.length));
+			if (!bodies.length) throw new Error(`${nothing}: check where the two stand and how big they are`);
+			return bodies.length === this.bodies.length ? this : new Part(bodies);
 		}
 		/** Holes of diameter `d` at [x, y] (from the middle of `side`, as seen from outside); through unless `depth` is given. */
 		hole(d: number, points: V2[] = [[0, 0]], depth?: number, side: Side = 'top') {
