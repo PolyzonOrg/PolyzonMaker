@@ -4,6 +4,7 @@ import { onDestroy, tick } from 'svelte';
 import { core, type Job } from '../lib/core';
 import { pictures } from '../lib/scad';
 import { go } from '../lib/state.svelte';
+import { sleep, whileBusy } from '../lib/wait';
 import type { Look } from './chat/scad-run';
 import { BY_HAND } from './by-hand';
 import { checked, form } from './fields';
@@ -56,13 +57,12 @@ export function openDesk(one: Desk): void {
 	});
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function settled() {
 	await tick();
 	await sleep(50);
 	// clients give up on a call after about a minute: a longer build answers `building` and goes on
-	for (let waited = 0; bench?.busy && waited < 45_000; waited += 100) await sleep(100);
+	await whileBusy(() => bench?.busy, 45_000);
 }
 
 function report() {
@@ -105,7 +105,7 @@ async function open(slug: string) {
 	if (!tool) throw new Error(`No tool «${slug}». maker_tools_list has them all.`);
 	go('tool', slug);
 	if (BY_HAND.has(slug)) throw new Error(`«${tool.title}» is open in the window for the person: it works by hand only, with no form to fill in from here.`);
-	for (let waited = 0; bench?.slug !== slug && waited < 30_000; waited += 100) await sleep(100);
+	await whileBusy(() => bench?.slug !== slug, 30_000);
 	await settled();
 }
 
@@ -143,13 +143,13 @@ function deskReport() {
 async function built() {
 	void desk!.compile();
 	await tick();
-	for (let waited = 0; desk?.read().compiling && waited < 45_000; waited += 50) await sleep(50);
+	await whileBusy(() => desk?.read().compiling, 45_000);
 	return deskReport();
 }
 
 async function scadOpen(args: Record<string, unknown>) {
 	go('openscad');
-	for (let waited = 0; !desk && waited < 15_000; waited += 100) await sleep(100);
+	await whileBusy(() => !desk, 15_000);
 	if (!desk) throw new Error('The OpenSCAD page did not open.');
 	const template = desk.templates().find((t) => t.id === args.template);
 	const saved = desk.programs().find((p) => p.id === args.program);
