@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fit, type Gpu, type Model } from './catalog';
+import { cannotStart, fit, type Gpu, type Model } from './catalog';
 import { bench, nvidia, pc } from './catalog.fixtures';
 import catalog from '../../src-tauri/catalog.json';
 
@@ -68,6 +68,31 @@ describe('an older NVIDIA card or driver', () => {
 
 	it('runs a native engine built for CUDA 12 through Vulkan on the same card', () => {
 		expect(fit(real('trellis2'), pc({ gpus: [gtx] }), bench).target?.device).toBe('vulkan');
+	});
+
+	// reports of December 2026: trellis.cpp's CUDA build is for CUDA 13 and has nothing for cards before the GTX 16 and RTX 20
+	const pascal = { vendor: 'nvidia', name: 'NVIDIA GeForce GTX 1050 Ti', vram_mb: 4096, driver: '560.94', cuda: 12.6, capability: 6.1 };
+	const turing = { vendor: 'nvidia', name: 'NVIDIA GeForce GTX 1660 SUPER', vram_mb: 6144, driver: '610.88', cuda: 13.3, capability: 7.5 };
+
+	it('makes TRELLIS.2 and Pixal3D through Vulkan where their CUDA build cannot start', () => {
+		const newDriver = { ...pascal, name: 'NVIDIA GeForce GTX 1060', vram_mb: 6144, driver: '581.57', cuda: 13 };
+		const oldDriver = { ...turing, driver: '576.52', cuda: 12.9 };
+		for (const id of ['trellis2', 'pixal3d'])
+			for (const gpu of [pascal, newDriver, oldDriver]) expect(fit(real(id), pc({ gpus: [gpu] }), bench).target?.device, `${id} ${gpu.name}`).toBe('vulkan');
+	});
+
+	it('keeps CUDA where it starts, and where the driver does not say how old the card is', () => {
+		for (const gpu of [turing, { ...turing, capability: 0 }, nvidia(8000)]) expect(fit(real('trellis2'), pc({ gpus: [gpu] }), bench).target?.device).toBe('cuda');
+		// stable-diffusion.cpp's CUDA build still has the GTX 10 in it
+		expect(fit(real('zimage'), pc({ gpus: [pascal] }), bench).target?.device).toBe('cuda');
+	});
+
+	it('knows an installed engine that cannot start here', () => {
+		expect(cannotStart(real('trellis2'), 'cuda', pc({ gpus: [pascal] }))).toBe(true);
+		expect(cannotStart(real('trellis2'), 'cuda', pc({ gpus: [turing] }))).toBe(false);
+		expect(cannotStart(real('trellis2'), 'vulkan', pc({ gpus: [pascal] }))).toBe(false);
+		// the driver tool can fail to answer once: that alone is no reason to install anything again
+		expect(cannotStart(real('trellis2'), 'cuda', pc({ gpus: [] }))).toBe(false);
 	});
 
 	it('asks for the driver a model needs, and names its CUDA', () => {
