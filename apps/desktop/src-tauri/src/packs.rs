@@ -502,14 +502,15 @@ impl Install<'_> {
         if !unpacked.exists() {
             let all = parts.iter().map(|p| p.size).sum();
             let mut base = 0;
+            let mut fetched = vec![];
             for part in parts {
                 let name = part.url.rsplit('/').next().unwrap_or("runtime.zip");
                 let arc = self.store.downloads().join(name);
                 self.fetch(vec![part.url.clone()], &arc, &part.sha256, "runtime", base, all)?;
-                download::unpack(&arc, &bin).map_err(Failure::Disk)?;
-                let _ = fs::remove_file(&arc);
+                fetched.push(arc);
                 base += part.size;
             }
+            replace_engine(&bin, &fetched).map_err(Failure::Disk)?;
             let program = find_exe(&bin, exe).ok_or_else(|| Failure::Disk(format!("{exe} did not unpack")))?;
             self.visual_cpp(program.parent().unwrap_or(&bin))?;
             fs::write(&unpacked, "ok").map_err(disk)?;
@@ -972,6 +973,19 @@ fn torch_index(device: &str, cuda: f32, capability: Option<f32>) -> Option<Strin
         _ => return None, // the plain build for Apple's chips
     };
     Some(format!("https://download.pytorch.org/whl/{tag}"))
+}
+
+/// A new engine in place of the one for another device: its files have the same names, and its mark left behind
+/// would say on the way back that it is still there.
+fn replace_engine(bin: &Path, archives: &[PathBuf]) -> Result<(), String> {
+    if bin.exists() {
+        fs::remove_dir_all(bin).map_err(|e| e.to_string())?;
+    }
+    for arc in archives {
+        download::unpack(arc, bin)?;
+        let _ = fs::remove_file(arc);
+    }
+    Ok(())
 }
 
 /// Can Hugging Face be reached from here? From some countries it cannot.
@@ -1618,6 +1632,29 @@ mod tests {
         download::fetch(&agent, std::slice::from_ref(&uv.url), &arc, &uv.sha256, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
         download::unpack(&arc, &dir.join("uv")).unwrap();
         assert!(find_exe(&dir.join("uv"), "uv").is_some());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_engine_for_another_device_takes_the_place_of_the_one_before() {
+        let dir = std::env::temp_dir().join(format!("maker-engine-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let bin = dir.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        for old in ["ggml-cuda.dll", ".ok-cuda", "trellis-cli.exe"] {
+            fs::write(bin.join(old), "cuda").unwrap();
+        }
+        let arc = dir.join("vulkan.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&arc).unwrap());
+        zip.start_file("trellis-cli.exe", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut zip, b"vulkan").unwrap();
+        zip.finish().unwrap();
+
+        replace_engine(&bin, std::slice::from_ref(&arc)).unwrap();
+        assert_eq!(fs::read(bin.join("trellis-cli.exe")).unwrap(), b"vulkan");
+        // with its mark left, a way back to CUDA would find «installed» and fetch nothing
+        assert!(!bin.join(".ok-cuda").exists() && !bin.join("ggml-cuda.dll").exists());
+        assert!(!arc.exists());
         fs::remove_dir_all(&dir).unwrap();
     }
 

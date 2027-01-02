@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { fit, formatAmount, formatRange, formatSpeed, formatTime, installProgress, kindIcon, type Model } from '../lib/catalog';
+	import { cannotStart, fit, formatAmount, formatRange, formatSpeed, formatTime, installProgress, kindIcon, type Model } from '../lib/catalog';
 	import { core } from '../lib/core';
 	import { lang, t, type Key } from '../lib/i18n.svelte';
 	import { app, benchOf, chooseModelsFolder, hasRoom, installing, installModel, isBroken, isInstalled, refreshInstalled } from '../lib/state.svelte';
@@ -31,6 +31,8 @@
 	const left = $derived(pack?.speed && !offline && pack.total > pack.done ? (pack.total - pack.done) / pack.speed : 0);
 	/** Installed for a slower device than this computer has, as when the graphics card was not seen. */
 	const otherDevice = $derived(!!installed && !!f.target && f.band !== 'no' && installed.device !== f.target.device);
+	/** Installed for a way this card or driver cannot start, as when Polyzon Maker knew less of old cards. */
+	const wrongDevice = $derived(otherDevice && cannotStart(model, installed!.device, hw));
 	const chip = $derived(f.band === 'fast' ? 'good' : f.band === 'no' ? 'bad' : 'warn');
 	const gb = (mb: number) => Math.ceil(mb / 1024);
 	/** On this system its engine runs on CUDA or on nothing at all: say so, an AMD or Intel card does not help */
@@ -104,7 +106,7 @@
 		{:else if broken}
 			<p class="note warn">{t('models.broken')}</p>
 		{:else if otherDevice && !busy}
-			<p class="note warn">{t('models.otherDevice', { was: t(`device.${installed!.device}` as Key), now: t(`device.${f.target!.device}` as Key) })}</p>
+			<p class="note warn">{t(wrongDevice ? 'models.wrongDevice' : 'models.otherDevice', { was: t(`device.${installed!.device}` as Key), now: t(`device.${f.target!.device}` as Key) })}</p>
 		{:else if model.plugin}
 			<p class="note warn">{t('models.fromPlugin', { name: model.plugin.name })}</p>
 		{:else if f.target?.status === 'experimental'}

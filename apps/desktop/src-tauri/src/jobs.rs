@@ -1060,7 +1060,7 @@ fn classify(tail: &str) -> &'static str {
         "HOST_OOM"
     } else if has(&["no space left", "not enough space", "disk full"]) {
         "DISK_FULL"
-    } else if has(&["no kernel image", "driver version", "nvidia driver", "vulkan: no", "no vulkan device", "no usable gpu backend"]) {
+    } else if has(&["no kernel image", "driver version", "nvidia driver", "vulkan: no", "no vulkan device", "no usable gpu backend", "cuda init failed"]) {
         "DRIVER_MISMATCH"
     } else if has(&["cannot identify image", "unsupported image", "failed to load image"]) {
         "INVALID_INPUT"
@@ -1271,6 +1271,8 @@ mod tests {
         assert_eq!(classify("OSError: The paging file is too small"), "HOST_OOM");
         assert_eq!(classify("no space left on device"), "DISK_FULL");
         assert_eq!(classify("no kernel image is available for execution"), "DRIVER_MISMATCH");
+        // trellis.cpp when CUDA finds no card: on Windows its last words, «no usable GPU backend», stay unsaid
+        assert_eq!(classify("ggml_cuda_init: failed to initialize CUDA: no CUDA-capable device is detected\n[trellis] CUDA init failed on device 0"), "DRIVER_MISMATCH");
         assert_eq!(classify("Traceback: KeyError"), "ENGINE_CRASH");
     }
 

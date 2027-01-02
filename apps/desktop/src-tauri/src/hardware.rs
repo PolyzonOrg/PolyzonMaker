@@ -27,6 +27,8 @@ pub struct Gpu {
     pub driver: String,
     /// The CUDA version the driver offers, NVIDIA only
     pub cuda: f32,
+    /// What an NVIDIA card can run (`compute_capability`), 0 when the driver does not say
+    pub capability: f32,
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -142,8 +144,9 @@ fn gpus() -> Vec<Gpu> {
         if virtual_one || (g.vendor == "nvidia" && told) {
             continue;
         }
-        // without the driver tool the driver's own number still says which CUDA it runs
-        if g.vendor == "nvidia" {
+        // without the driver tool the driver's own number still says which CUDA it runs; but a card Windows gives no
+        // memory for either is one taken out long ago, whose driver stayed (a report of 2026-12-07)
+        if g.vendor == "nvidia" && (g.vram_mb > 0 || !cfg!(windows)) {
             g.cuda = system_driver(&g.driver).map_or(0.0, |d| cuda_for_driver(&d));
         }
         list.push(g);
@@ -205,12 +208,13 @@ pub fn gpu_free_mb() -> Option<u64> {
 fn nvidia() -> Vec<Gpu> {
     let query = ["--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits"];
     let Some(out) = quiet(&nvidia_smi(), &query) else { return vec![] };
-    parse_nvidia(&out, cuda())
+    // asked on its own: an older driver refuses the whole question for one word it does not know
+    parse_nvidia(&out, cuda(), compute_capability().unwrap_or(0.0))
 }
 
 /// One card a line. A field the tool cannot fill, as "[N/A]" for memory on some laptops, leaves it unknown
 /// and does not lose the card.
-fn parse_nvidia(out: &str, cuda: f32) -> Vec<Gpu> {
+fn parse_nvidia(out: &str, cuda: f32, capability: f32) -> Vec<Gpu> {
     out.lines()
         .filter_map(|l| {
             let f: Vec<&str> = l.split(',').map(str::trim).collect();
@@ -221,6 +225,7 @@ fn parse_nvidia(out: &str, cuda: f32) -> Vec<Gpu> {
                 vram_mb: f.get(1).and_then(|v| v.parse().ok()).unwrap_or(0),
                 driver: f.get(2).copied().unwrap_or("").into(),
                 cuda,
+                capability,
             })
         })
         .collect()
@@ -282,6 +287,7 @@ fn system_gpus() -> Vec<Gpu> {
                 driver: key.get_value("DriverVersion").unwrap_or_default(),
                 name,
                 cuda: 0.0,
+                capability: 0.0,
             })
         })
         .collect()
@@ -308,7 +314,7 @@ fn system_gpus() -> Vec<Gpu> {
     let mut s = System::new();
     s.refresh_memory();
     // unified memory: the chip and the processor share it, so it is not a second budget
-    vec![Gpu { vendor: "apple".into(), name, vram_mb: s.total_memory() >> 20, driver: String::new(), cuda: 0.0 }]
+    vec![Gpu { vendor: "apple".into(), name, vram_mb: s.total_memory() >> 20, driver: String::new(), cuda: 0.0, capability: 0.0 }]
 }
 
 /// The chip's name, where it is Apple's
@@ -343,6 +349,7 @@ fn profiler_gpus() -> Vec<Gpu> {
                 vram_mb: s.total_memory() >> 20,
                 driver: String::new(),
                 cuda: 0.0,
+                capability: 0.0,
             })
         })
         .collect()
@@ -378,7 +385,7 @@ fn system_gpus() -> Vec<Gpu> {
             let vram = fs::read_to_string(dev.join("mem_info_vram_total")).ok().and_then(|v| v.trim().parse::<u64>().ok());
             let slot = fs::canonicalize(&dev).ok()?.file_name()?.to_string_lossy().to_string();
             let name = card_name(&names, &slot).unwrap_or_else(|| vendor.to_uppercase());
-            Some(Gpu { vendor: vendor.into(), name, vram_mb: vram.unwrap_or(0) >> 20, driver: String::new(), cuda: 0.0 })
+            Some(Gpu { vendor: vendor.into(), name, vram_mb: vram.unwrap_or(0) >> 20, driver: String::new(), cuda: 0.0, capability: 0.0 })
         })
         .collect()
 }
@@ -569,10 +576,10 @@ mod tests {
     #[test]
     fn every_card_the_driver_tool_names_is_kept_even_without_its_memory() {
         let out = "NVIDIA GeForce RTX 4090, 24564, 610.88\nNVIDIA GeForce RTX 3060 Laptop GPU, [N/A], 610.88\n";
-        let cards = parse_nvidia(out, 13.3);
+        let cards = parse_nvidia(out, 13.3, 8.6);
         assert_eq!(cards.len(), 2);
         assert_eq!((cards[0].vram_mb, cards[1].vram_mb), (24564, 0));
-        assert!(cards.iter().all(|c| c.vendor == "nvidia" && c.cuda == 13.3));
+        assert!(cards.iter().all(|c| c.vendor == "nvidia" && c.cuda == 13.3 && c.capability == 8.6));
     }
 
     #[test]

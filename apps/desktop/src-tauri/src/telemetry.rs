@@ -327,7 +327,7 @@ mod tests {
     }
 
     fn laptop() -> Hardware {
-        let gpu = |vendor: &str, name: &str, vram_mb, driver: &str, cuda| Gpu { vendor: vendor.into(), name: name.into(), vram_mb, driver: driver.into(), cuda };
+        let gpu = |vendor: &str, name: &str, vram_mb, driver: &str, cuda| Gpu { vendor: vendor.into(), name: name.into(), vram_mb, driver: driver.into(), cuda, ..Gpu::default() };
         Hardware {
             os: "windows",
             os_version: "Windows 11 Pro 10.0.26300".into(),

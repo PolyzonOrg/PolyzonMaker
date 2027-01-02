@@ -14,6 +14,8 @@ export interface Target {
 	disk_gb: number;
 	/** The CUDA it needs, where it differs from its kind of engine's (`needsCuda`) */
 	min_cuda?: number;
+	/** The oldest NVIDIA card its build has code for, as CUDA numbers them: 7.5 is a GTX 16 or an RTX 20 */
+	min_capability?: number;
 }
 
 export interface Preset {
@@ -165,6 +167,8 @@ export interface Gpu {
 	vram_mb: number;
 	driver: string;
 	cuda: number;
+	/** What an NVIDIA card can run, 12 for an RTX 50; 0 or nothing when the driver does not say */
+	capability?: number;
 }
 
 export interface Hardware {
@@ -264,6 +268,18 @@ export function needsCuda(model: Model, target: Target): number {
 
 const cudaOf = (hw: Hardware) => Math.max(0, ...hw.gpus.filter((g) => g.vendor === 'nvidia').map((g) => g.cuda));
 
+/** The card is older than anything the target's build has code for. A card that does not say is taken at its word. */
+const tooOld = (target: Target, hw: Hardware) => {
+	const newest = Math.max(0, ...hw.gpus.map((g) => g.capability ?? 0));
+	return newest > 0 && newest < (target.min_capability ?? 0);
+};
+
+/** Installed for CUDA, and CUDA is here, but not one its engine starts on: another way has to be installed. */
+export function cannotStart(model: Model, device: string, hw: Hardware): boolean {
+	const target = model.targets.find((t) => t.os === hw.os && t.device === device);
+	return device === 'cuda' && !!target && cudaOf(hw) > 0 && (cudaOf(hw) < needsCuda(model, target) || tooOld(target, hw));
+}
+
 function devicesOf(hw: Hardware): Map<Device, number> {
 	const out = new Map<Device, number>([['cpu', 0]]);
 	const vulkan = vulkanCard(hw);
@@ -337,6 +353,7 @@ export function fit(model: Model, hw: Hardware, bench: Bench | null, preset?: Pr
 	for (const target of targets) {
 		const vram = devices.get(target.device);
 		if (vram === undefined) continue;
+		if (target.device === 'cuda' && tooOld(target, hw)) continue;
 		if (target.device === 'cuda' && cudaOf(hw) < needsCuda(model, target)) {
 			if (blocked.reason === 'gpu') blocked = { band: 'no', target, seconds: null, reason: 'driver', need_cuda: needsCuda(model, target) };
 			continue;
