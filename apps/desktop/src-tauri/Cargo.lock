@@ -2888,7 +2888,7 @@ dependencies = [
 
 [[package]]
 name = "polyzon-maker"
-version = "0.3.9"
+version = "0.3.10"
 dependencies = [
  "base64 0.22.1",
  "flate2",
