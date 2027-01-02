@@ -10,7 +10,7 @@
 	import { problem } from '../lib/problem';
 	import { handle } from '../lib/keys';
 	import { contributed } from '../lib/plugins';
-	import { app, choose, deviceOf, go, isInstalled, jobExpected, jobTitle, modelName, pick3d, pickPicture, runCommand, save, setThumb } from '../lib/state.svelte';
+	import { app, choose, go, isInstalled, jobExpected, jobTitle, modelName, pick3d, pickPicture, runCommand, save, setThumb } from '../lib/state.svelte';
 	import { Viewer } from '../lib/viewer';
 	import { threadOf, threadWith } from '../lib/threads';
 	import { areaWidth } from '../lib/menu';
@@ -342,7 +342,7 @@
 			prompt: job.prompt,
 			input: '',
 			model: job.kind === 'picture' ? (redraw ?? job.model) : job.model,
-			device: await deviceOf(job.kind === 'picture' ? (redraw ?? job.model) : job.model, job.device),
+			device: job.kind === 'picture' && redraw ? isInstalled(redraw)!.device : job.device,
 			preset: job.preset,
 			seed: Math.floor(Math.random() * 2 ** 31)
 		}).then((next) => go('result', next.id));
@@ -353,7 +353,7 @@
 		if (!job?.input) return again();
 		const bytes = new Uint8Array(await core.readFile(id, job.input));
 		const { id: next, input: copy } = await core.addImage(job.input, bytes);
-		await core.addJob({ id: next, thread: threadOf(job), kind: 'model', title: job.title, input: copy, model: job.model, device: await deviceOf(job.model, job.device), preset: job.preset, points: job.points, seed: Math.floor(Math.random() * 2 ** 31) });
+		await core.addJob({ id: next, thread: threadOf(job), kind: 'model', title: job.title, input: copy, model: job.model, device: job.device, preset: job.preset, points: job.points, seed: Math.floor(Math.random() * 2 ** 31) });
 		go('result', next);
 	}
 
@@ -363,7 +363,7 @@
 		if (!job || !model) return go('models');
 		const bytes = new Uint8Array(await core.readFile(id, 'picture.png'));
 		const { id: next, input: copy } = await core.addImage('picture.png', bytes);
-		await core.addJob({ id: next, thread: threadOf(job), kind: 'model', title: job.title, input: copy, model: model.id, device: await deviceOf(model.id), preset: model.presets.find((p) => p.id === '512')?.id ?? model.presets[0]?.id ?? '', seed: Math.floor(Math.random() * 2 ** 31) });
+		await core.addJob({ id: next, thread: threadOf(job), kind: 'model', title: job.title, input: copy, model: model.id, device: isInstalled(model.id)!.device, preset: model.presets.find((p) => p.id === '512')?.id ?? model.presets[0]?.id ?? '', seed: Math.floor(Math.random() * 2 ** 31) });
 		go('result', next);
 	}
 

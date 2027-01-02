@@ -1,5 +1,5 @@
 // What the whole window shares. The Rust side is the source of truth; this is its reflection.
-import { askOf, cannotStart, fit, recommend, withSpeed, type Bench, type Hardware, type HfModel, type Model } from './catalog';
+import { askOf, fit, recommend, withSpeed, type Bench, type Hardware, type HfModel, type Model } from './catalog';
 import type { Place } from './points';
 import { RAIL, storedAreas, storedChatWidth, storedPanes, storedWidth, type Area, type Panes } from './menu';
 import { thumbUrl } from './picture';
@@ -133,7 +133,7 @@ const seed = () => Math.floor(Math.random() * 2 ** 31);
 export async function startPictures(words: string, variants = 1, modelId?: string) {
 	const model = modelId ? pictureModels().find((m) => m.id === modelId) : pickPicture();
 	if (!model) throw new Error('NO_MODEL');
-	const device = await deviceOf(model.id);
+	const device = isInstalled(model.id)!.device;
 	const picture = { kind: 'picture' as const, title: words, prompt: words + PROMPT_TAIL, model: model.id, device };
 	const job = await core.addJob({ ...picture, seed: seed() });
 	for (let i = 1; i < variants; i++) await core.addJob({ ...picture, thread: job.id, seed: seed() });
@@ -153,7 +153,7 @@ export async function startModel(name: string, bytes: Uint8Array, title: string,
 		await core.writeFile(id, `view-${i + 1}.${other ? 'png' : photo.name.split('.').pop()}`, kept);
 	}
 	const notes = plain?.small ? ['low_res'] : [];
-	return core.addJob({ id, kind: 'model', title, input, model: model.id, device: await deviceOf(model.id), preset, points, seed: seed(), notes });
+	return core.addJob({ id, kind: 'model', title, input, model: model.id, device: isInstalled(model.id)!.device, preset, points, seed: seed(), notes });
 }
 
 /** The 3D model for new work: the one picked, or the best this computer can run. `alone`: one that a single
@@ -427,27 +427,12 @@ export async function init() {
 	if (!app.settings.updates_off) setTimeout(checkUpdate, 3000);
 }
 
-export async function installModel(model: Model) {
+export function installModel(model: Model) {
 	const device = fit(model, app.hw!, benchOf()).target?.device;
 	if (!device) return;
 	app.packs[model.id] = { id: model.id, state: 'running', stage: 'tool', done: 0, total: 0, error: '' };
 	// refused at once (the model is generating: its files are in use): said on its row, not left «installing»
-	await core.install(model.id, device).catch((e) => (app.packs[model.id] = { id: model.id, state: 'failed', stage: '', done: 0, total: 0, error: e === 'BUSY' ? 'busy' : String(e) }));
-}
-
-/**
- * The way an installed model runs. One whose engine this card or its driver cannot start is installed again first,
- * for the way that works: its weights stay, and the job waits for the small engine. `before`: what to say of a
- * model that is gone.
- */
-export async function deviceOf(id: string, before = ''): Promise<string> {
-	const was = isInstalled(id)?.device ?? before;
-	const model = app.models.find((m) => m.id === id);
-	if (!model || !cannotStart(model, was, app.hw!)) return was;
-	const now = fit(model, app.hw!, benchOf()).target?.device;
-	if (!now || now === 'cpu') return was; // a card is not given up for hours on the processor without asking
-	await installModel(model);
-	return now;
+	core.install(model.id, device).catch((e) => (app.packs[model.id] = { id: model.id, state: 'failed', stage: '', done: 0, total: 0, error: e === 'BUSY' ? 'busy' : String(e) }));
 }
 
 export function installing(id: string) {

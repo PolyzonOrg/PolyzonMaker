@@ -450,8 +450,10 @@ impl Jobs {
             _ => None,
         };
         let mut lost = String::new();
+        let mut device = String::new(); // what it ran on in the end (`steps`)
         self.update(app, &id, |j| {
             j.seconds = seconds;
+            device = j.device.clone();
             lost = lost_code(j);
             j.stage.clear();
             match result {
@@ -475,7 +477,7 @@ impl Jobs {
             None if cancelled => ("job_cancelled", String::new()),
             None => ("job_done", self.how_it_went(&id, "")),
         };
-        telemetry::event(&self.store, event, &job.model, &job.device, &code, seconds);
+        telemetry::event(&self.store, event, &job.model, &device, &code, seconds);
     }
 
     fn how_it_went(&self, id: &str, first: &str) -> String {
@@ -493,8 +495,25 @@ impl Jobs {
         let packs = app.state::<packs::Packs>();
         let say = || self.update(app, &job.id, |j| j.stage = "install".into());
         wait_for_install(|| packs.installing(&job.model), &self.cancel, say, Duration::from_millis(500))?;
+        let installed = || packs::find(&self.store, &job.model).filter(|p| !p.broken).ok_or_else(|| fail("PACKAGE_INCOMPLETE", job.model.clone()));
+        let mut pack = installed()?;
+        // installed before Polyzon Maker knew that its engine cannot start on this card: the small engine that can
+        // takes its place, the weights stay
+        let other = if pack.device == "cuda" { catalog::model(&job.model).and_then(|m| m.other_way("cuda", hardware::cuda(), hardware::compute_capability())) } else { None };
+        if let Some(way) = other {
+            packs.install(app.clone(), self.store.clone(), job.model.clone(), way.into()).map_err(|e| fail("PACKAGE_INCOMPLETE", e))?;
+            wait_for_install(|| packs.installing(&job.model), &self.cancel, say, Duration::from_millis(500))?;
+            pack = installed()?;
+            if pack.device != way {
+                return Err(fail("PACKAGE_INCOMPLETE", format!("no {way} engine")));
+            }
+        }
+        // a job made before its model was installed for another device runs as it is installed now
+        if job.device != pack.device {
+            self.update(app, &job.id, |j| j.device = pack.device.clone());
+        }
+        let job = &Job { device: pack.device.clone(), ..job.clone() };
         let root = packs::dir(&self.store, &job.model);
-        let pack = packs::find(&self.store, &job.model).filter(|p| !p.broken).ok_or_else(|| fail("PACKAGE_INCOMPLETE", job.model.clone()))?;
         let gentle = self.store.settings().gentle;
         if !pack.file.is_empty() {
             return self.custom_picture(app, job, &root, &pack.file, gentle, &dir);

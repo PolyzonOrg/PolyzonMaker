@@ -83,6 +83,11 @@ pub struct Target {
     pub device: String,
     #[serde(default)]
     pub min_vram_mb: u64,
+    /// The CUDA its engine needs and the oldest card it has code for; 0 where the catalog names none
+    #[serde(default)]
+    pub min_cuda: f32,
+    #[serde(default)]
+    pub min_capability: f32,
 }
 
 #[derive(Deserialize, Clone)]
@@ -103,6 +108,15 @@ pub struct Model {
 }
 
 impl Model {
+    /// The device to have it installed for instead, when its engine for `device` cannot start with this CUDA
+    /// (0: unknown) or on a card this old (None: unknown).
+    pub fn other_way(&self, device: &str, cuda: f32, capability: Option<f32>) -> Option<&'static str> {
+        let here = |d: &str| self.targets.iter().find(|t| t.os == os_key() && t.device == d);
+        let target = here(device)?;
+        let stuck = (cuda > 0.0 && cuda < target.min_cuda) || capability.is_some_and(|c| c < target.min_capability);
+        (stuck && here("vulkan").is_some()).then_some("vulkan")
+    }
+
     /// The graphics memory this model wants on this system and device; 0 when nothing says.
     pub fn need_mb(&self, device: &str) -> u64 {
         self.targets.iter().find(|t| t.os == os_key() && t.device == device).map_or(0, |t| t.min_vram_mb)
@@ -250,6 +264,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn an_engine_that_cannot_start_on_this_card_gives_way_to_vulkan() {
+        if os_key() == "macos" {
+            return;
+        }
+        let trellis = model("trellis2").unwrap();
+        // the GTX 1050 Ti and the GTX 1060 of the reports: an old driver, and a new one with an old card
+        assert_eq!(trellis.other_way("cuda", 12.6, Some(6.1)), Some("vulkan"));
+        assert_eq!(trellis.other_way("cuda", 13.0, Some(6.1)), Some("vulkan"));
+        assert_eq!(trellis.other_way("cuda", 12.9, Some(7.5)), Some("vulkan"));
+        assert_eq!(trellis.other_way("cuda", 13.3, Some(7.5)), None);
+        assert_eq!(trellis.other_way("vulkan", 12.6, Some(6.1)), None);
+        // a driver tool that does not answer is no reason to install anything
+        assert_eq!(trellis.other_way("cuda", 0.0, None), None);
+        assert_eq!(model("zimage").unwrap().other_way("cuda", 12.6, Some(6.1)), None);
     }
 
     #[test]
